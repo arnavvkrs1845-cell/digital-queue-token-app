@@ -1,0 +1,12 @@
+# Compiled class files
+bin/
+*.class
+
+# IDE and Editor files
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# Temporary files and logs
+*.log
