@@ -1,37 +1,20 @@
-# 🎟️ Digital Queue & Token Management System (Java OOP)
+# 🎟️ OmniQueue Pro — Enterprise Digital Queue & Priority Management System (Java OOP)
 
-An enterprise-grade, multi-threaded **Digital Queue Token Application** built in Java using core Object-Oriented Programming (OOP) paradigms, robust Custom Exception Handling, Concurrent Data Structures, and Multi-threaded Counter Service Simulation.
+An enterprise-grade, multi-channel **Digital Queue & Token Management Platform** built in Java using core Object-Oriented Programming (OOP) principles, Concurrent Data Structures, Multi-threaded Counter Workers, Custom Exception Handling, and a modern Multi-Terminal Web Dashboard.
 
 ---
 
 ## 📌 1. Project Overview & Problem Statement
 
-In public service environments (banks, clinics, airports, customer care centers), managing customer influx fairly and efficiently is crucial. This project implements a **Smart Digital Token & Priority Queueing System** that handles token generation, dynamic priority scheduling (VIP, Senior Citizen, Regular), real-time estimated wait time calculation, concurrent multi-desk serving, and live queue status dashboards.
-
-### 🌟 Key Highlights & Objectives
-- **Token Generation**: Unique auto-incrementing tokens with service category tags.
-- **Priority Queueing**: Priority-weighted customer dispatch using `java.util.PriorityQueue` & custom comparators.
-- **Estimated Waiting Time (EWT)**: Dynamic computation based on service duration history and active counters.
-- **Concurrent Counter Simulation**: Multi-threaded counter desks servicing tokens concurrently with thread-safety.
-- **Robust Exception Handling**: Domain-specific custom exceptions preventing invalid state transitions.
-- **Interactive Console / UI**: Clean CLI interface with real-time status reporting.
+Managing customer flow in modern public institutions (banks, clinics, airport check-ins, executive customer care) demands more than simple FIFO queueing. This project implements a **Smart Priority Queue System** featuring:
+- **Anti-Starvation Dynamic SLA Aging Algorithm** (protects regular customers from indefinite queue delay caused by continuous VIP influx).
+- **Skill-Based Counter Routing** (specialized service desks tailored to specific transaction categories).
+- **4-in-1 Dedicated Operational Terminals** (Self-Service Kiosk, Public TV Announcement Board with Voice Speech Synthesizer, Teller Staff Workstation, and Real-Time SLA & CSAT Analytics).
+- **Real-Time Concurrent Counter Simulation** powered by Java multi-threading (`ReentrantLock`, `AtomicInteger`, `Runnable` counter workers).
 
 ---
 
-## 🏗️ 2. OOP & Technical Concepts Mapping
-
-| Concept | Implementation in Project |
-| :--- | :--- |
-| **Encapsulation** | `Customer`, `Token`, `ServiceCounter` classes with private fields and validated getters/setters. |
-| **Inheritance & Polymorphism** | Abstract base `Customer` with `RegularCustomer`, `SeniorCustomer`, `VIPCustomer` overriding priority behaviors & service time weights. |
-| **Abstraction & Interfaces** | `QueueService`, `TokenGenerator`, and `DisplayNotifier` interfaces decoupling implementation details. |
-| **Data Structures** | `PriorityQueue<Token>` for prioritized processing, `LinkedList<Token>` for FIFO fallback, `ConcurrentHashMap` for active counters. |
-| **Custom Exception Handling** | `QueueEmptyException`, `InvalidTokenException`, `CounterBusyException`, `CounterNotFoundException`. |
-| **Multithreading & Concurrency** | `ExecutorService` / `Thread` representing service counters; `AtomicInteger` for thread-safe token numbers; synchronization/locks for queue safety. |
-
----
-
-## 🏛️ 3. Architecture & Class Diagram
+## 🏛️ 2. Core Technical Architecture & OOP Mapping
 
 ```mermaid
 classDiagram
@@ -41,17 +24,19 @@ classDiagram
         -String name
         -PriorityLevel priorityLevel
         +getPriorityLevel() PriorityLevel
-        +getEstimatedServiceTime() int*
+        +calculateEstimatedServiceMinutes(ServiceType)* int
     }
 
     class RegularCustomer {
-        +getEstimatedServiceTime() int
+        +calculateEstimatedServiceMinutes(ServiceType) int
     }
     class SeniorCustomer {
-        +getEstimatedServiceTime() int
+        -int age
+        +calculateEstimatedServiceMinutes(ServiceType) int
     }
     class VIPCustomer {
-        +getEstimatedServiceTime() int
+        -String membershipTier
+        +calculateEstimatedServiceMinutes(ServiceType) int
     }
 
     Customer <|-- RegularCustomer
@@ -59,32 +44,36 @@ classDiagram
     Customer <|-- VIPCustomer
 
     class Token {
-        -int tokenNumber
+        -int sequenceNumber
+        -String formattedTokenId
         -Customer customer
         -ServiceType serviceType
         -LocalDateTime issueTime
+        -int slaTargetMinutes
         -TokenStatus status
+        +getEffectivePriorityScore() double
+        +isSlaBreached() boolean
         +compareTo(Token other) int
-    }
-
-    class QueueManager {
-        -PriorityQueue~Token~ tokenQueue
-        -List~ServiceCounter~ counters
-        -ReentrantLock queueLock
-        +generateToken(Customer, ServiceType) Token
-        +serveNextCustomer(int counterId) Token
-        +calculateEstimatedWaitTime(Token) int
-        +getQueueStatus() QueueStatusReport
     }
 
     class ServiceCounter {
         <<Runnable>>
         -int counterId
         -String counterName
-        -boolean isAvailable
-        -Token currentToken
-        +run()
-        +serveToken(Token)
+        -DeskSpecialization specialization
+        -AtomicBoolean isBusy
+        -AtomicInteger servedCount
+        +serveNextManual() Token
+        +recordFeedback(CustomerFeedback)
+    }
+
+    class QueueManager {
+        -PriorityQueue~Token~ priorityQueue
+        -ReentrantLock lock
+        +issueToken(Customer, ServiceType) Token
+        +serveNextForCounter(ServiceCounter) Token
+        +applyAgingTick(int minutes)
+        +calculateEstimatedWaitTime(String tokenId) int
     }
 
     QueueManager "1" *-- "*" Token
@@ -92,117 +81,82 @@ classDiagram
     QueueManager "1" *-- "*" ServiceCounter
 ```
 
+| OOP & Concurrency Concept | Implementation Details |
+| :--- | :--- |
+| **Encapsulation** | Strict private fields with defensive validations across `Customer`, `Token`, `ServiceCounter`, and `CustomerFeedback`. |
+| **Inheritance & Polymorphism** | Abstract `Customer` base class extended by `RegularCustomer`, `SeniorCustomer`, and `VIPCustomer` overriding service time calculations. |
+| **Abstraction & Interfaces** | `IQueueManager` interface defining clean separation between business contracts and backing data structure storage. |
+| **Anti-Starvation Aging** | $\text{Effective Score} = \text{Base Rank} - \left(\frac{\text{Elapsed Wait}}{6.0}\right)$, dynamically re-ranking waiting tokens. |
+| **Custom Exceptions** | `QueueAppException`, `QueueEmptyException`, `InvalidTokenException`, `CounterUnavailableException`. |
+| **Multithreading** | `AtomicInteger` token sequencer, fair `ReentrantLock` for queue operations, `Runnable` counter desks running on `ExecutorService`. |
+
 ---
 
-## 📂 4. Proposed Project Structure
+## 🖥️ 3. Dedicated Operational Terminals
+
+| Terminal | Purpose & Features |
+| :--- | :--- |
+| **📱 Self-Service Touch Kiosk** | Interactive customer token issuer with category selection (VIP / Senior 60+ / Regular) and downloadable digital boarding passes. |
+| **📺 Public TV Announcement Board** | High-visibility waiting room display with recent token calls and **Web Speech API Voice Announcements** (*"Ding Dong! Attention please: Token VIP-101 proceed to Counter 3"*). |
+| **💻 Teller Desk Terminal** | Interactive teller desk interface (Desks 1, 2, 3) to call priority customers, view customer profiles, and trigger post-service CSAT ratings. |
+| **📈 SLA & CSAT Analytics** | Anti-starvation matrix view, SLA breach monitor, average handling time (AHT), and live customer satisfaction leaderboard. |
+
+---
+
+## 🚀 4. How to Run Locally
+
+### Quick Start (Web Dashboard)
+1. Open your terminal in the project directory.
+2. Compile and run:
+   ```powershell
+   javac -d bin (Get-ChildItem -Recurse -Filter *.java src | Select-Object -ExpandProperty FullName)
+   java -cp bin com.queueapp.Main
+   ```
+3. Open your browser at:
+   👉 **`http://localhost:8080`**
+
+---
+
+## 📂 5. Project Structure
 
 ```text
 oops-project/
+├── .gitignore
 ├── README.md
 └── src/
     └── com/
         └── queueapp/
-            ├── Main.java                          # Main Driver Application / Interactive Menu
-            ├── model/
-            │   ├── Customer.java                  # Abstract Customer Base Class
-            │   ├── RegularCustomer.java           # Concrete Regular Customer
-            │   ├── SeniorCustomer.java            # Concrete Senior Customer
-            │   ├── VIPCustomer.java               # Concrete VIP Customer
-            │   ├── Token.java                     # Token Entity with Comparable implementation
-            │   ├── PriorityLevel.java             # Enum: VIP, SENIOR, REGULAR
-            │   ├── ServiceType.java               # Enum: DEPOSIT, WITHDRAWAL, LOAN_CONSULTATION, etc.
-            │   └── TokenStatus.java               # Enum: PENDING, SERVING, COMPLETED, CANCELLED
-            ├── service/
-            │   ├── IQueueManager.java             # Interface for Queue Management
-            │   ├── QueueManager.java              # PriorityQueue operations, locking, wait time logic
-            │   ├── ServiceCounter.java            # Thread / Runnable counter worker
-            │   └── TokenGeneratorService.java     # Thread-safe Atomic token generator
+            ├── Main.java                          # Driver & HTTP Web Server Startup
             ├── exception/
-            │   ├── QueueEmptyException.java       # When attempting to serve from empty queue
-            │   ├── InvalidTokenException.java     # When token lookup fails or is malformed
-            │   └── CounterUnavailableException.java # When counter is offline or busy
-            └── util/
-                ├── ConsoleFormatter.java          # ASCII box drawing and colorful terminal status
-                └── TimeEstimator.java             # Mathematical calculation for wait times
+            │   ├── CounterUnavailableException.java
+            │   ├── InvalidTokenException.java
+            │   ├── QueueAppException.java
+            │   └── QueueEmptyException.java
+            ├── model/
+            │   ├── Customer.java                  # Abstract Base Model
+            │   ├── CustomerFeedback.java          # CSAT Survey Model
+            │   ├── DeskSpecialization.java        # Skill Enum for Counters
+            │   ├── PriorityLevel.java             # VIP, Senior, Regular Enums
+            │   ├── RegularCustomer.java
+            │   ├── SeniorCustomer.java
+            │   ├── ServiceType.java
+            │   ├── Token.java                     # Dynamic SLA Aging Token
+            │   ├── TokenStatus.java
+            │   └── VIPCustomer.java
+            ├── service/
+            │   ├── CounterManager.java            # Multi-Desk Thread Pool Manager
+            │   ├── IQueueManager.java             # Queue Interface
+            │   ├── QueueManager.java              # Thread-Safe PriorityQueue & EWT
+            │   ├── ServiceCounter.java            # Runnable Desk Worker
+            │   └── TokenGeneratorService.java     # Atomic Token Generator
+            ├── util/
+            │   └── ConsoleFormatter.java          # ASCII CLI Formatter
+            └── web/
+                └── WebServer.java                 # Built-in HTTP Server & 4 Terminals
 ```
 
 ---
 
-## 🚀 5. Step-by-Step Implementation Roadmap
-
-### **Step 1: Define Enums & Domain Models**
-- Create `PriorityLevel` (`VIP = 1`, `SENIOR = 2`, `REGULAR = 3`).
-- Create `ServiceType` with base duration (e.g. `CASH_DEPOSIT: 3 mins`, `ACCOUNT_OPENING: 10 mins`).
-- Build abstract `Customer` class and extend into `RegularCustomer`, `SeniorCustomer`, `VIPCustomer`.
-- Build `Token` class implementing `Comparable<Token>` based on priority level and timestamp (FIFO within same priority).
-
-### **Step 2: Custom Exception Handling Framework**
-- Define `QueueAppException` (checked base exception) and specific sub-exceptions (`QueueEmptyException`, `InvalidTokenException`, `CounterUnavailableException`).
-- Ensure all business methods throw explicit exceptions with clear diagnostic messages.
-
-### **Step 3: Core Queue Logic & Thread-Safe Token Generation**
-- Implement `TokenGeneratorService` using `AtomicInteger` for unique sequential IDs.
-- Implement `QueueManager` using `PriorityQueue<Token>` guarded by explicit locks (`ReentrantLock` or `synchronized`).
-- Implement algorithm for **Estimated Waiting Time (EWT)**:
-  $$\text{EWT} = \frac{\sum (\text{Service Times of Preceding Tokens})}{\text{Active Available Counters}}$$
-
-### **Step 4: Multi-threaded Counter Simulation**
-- Implement `ServiceCounter` as a `Runnable` or `Callable` worker thread.
-- Counters simulate processing tokens concurrently with simulated delays (`Thread.sleep()`).
-- Handle graceful counter start, pause, and shutdown.
-
-### **Step 5: Interactive CLI Dashboard & Status Visualizer**
-- Interactive console with options:
-  1. 🎫 Issue New Token (Prompt customer type & service required).
-  2. ⚡ Call Next Token (For a specific counter or auto-dispatch).
-  3. 📊 View Live Queue Status (Total waiting, breakdown by priority, active counters).
-  4. ⏱️ Check Estimated Waiting Time for a Token.
-  5. 🤖 Run Automated Multi-threaded Simulation Mode.
-  6. 🚪 Exit.
-
----
-
-## 💻 6. How to Build and Run
-
-### Prerequisites
-- **Java Development Kit (JDK)**: Version 11 or higher (JDK 17/21 recommended)
-
-### Compilation
-```powershell
-javac -d bin src/com/queueapp/**/*.java src/com/queueapp/*.java
-```
-
-### Execution
-```powershell
-java -cp bin com.queueapp.Main
-```
-
----
-
-## 🧪 7. Sample Execution Demonstration
-
-```text
-=============================================================
-           DIGITAL QUEUE TOKEN MANAGEMENT SYSTEM
-=============================================================
-[1] Issue New Token
-[2] Serve Next Customer (Manual Counter)
-[3] Display Queue Status & Active Counters
-[4] Query Estimated Waiting Time
-[5] Launch Multi-threaded Auto-Simulation Mode
-[6] Exit
--------------------------------------------------------------
-Enter Choice: 1
-
-Customer Name: Alice Johnson
-Customer Category [1: VIP | 2: Senior | 3: Regular]: 1
-Service Category [1: Quick Cash | 2: Loan Advisory | 3: Account Setup]: 2
-
-[SUCCESS] Token Generated!
-  -> Token ID: VIP-101
-  -> Customer: Alice Johnson (VIP Priority)
-  -> Service: Loan Advisory (Est: 8 mins)
-  -> Queue Position: 1
-  -> Estimated Wait Time: ~0 mins (Counter 1 ready)
-=============================================================
-```
+## 🔗 6. GitHub Repository
+Pushed and maintained privately at:
+[https://github.com/arnavvkrs1845-cell/digital-queue-token-app](https://github.com/arnavvkrs1845-cell/digital-queue-token-app)
