@@ -9,6 +9,7 @@ import com.queueapp.service.CounterManager;
 import com.queueapp.service.QueueManager;
 import com.queueapp.service.ServiceCounter;
 import com.queueapp.util.ConsoleFormatter;
+import com.queueapp.web.WebServer;
 
 import java.util.List;
 import java.util.Scanner;
@@ -28,8 +29,18 @@ public class Main {
         queueManager = new QueueManager(DEFAULT_COUNTER_COUNT);
         counterManager = new CounterManager(queueManager, DEFAULT_COUNTER_COUNT, SIMULATION_SPEED);
 
+        // Start Web Dashboard on port 8080
+        int webPort = 8080;
+        try {
+            WebServer webServer = new WebServer(webPort, queueManager, counterManager);
+            webServer.start();
+        } catch (Exception e) {
+            System.out.println("⚠️ Could not start Web Server on port " + webPort + ": " + e.getMessage());
+        }
+
         ConsoleFormatter.printHeader("DIGITAL QUEUE & TOKEN MANAGEMENT SYSTEM (JAVA OOP)");
         System.out.println("⚡ System Initialized with " + DEFAULT_COUNTER_COUNT + " Active Service Desks.");
+        System.out.println("🌐 Open in your browser: http://localhost:" + webPort);
 
         boolean running = true;
         while (running) {
