@@ -4,6 +4,7 @@ import com.queueapp.exception.CounterUnavailableException;
 import com.queueapp.exception.InvalidTokenException;
 import com.queueapp.exception.QueueEmptyException;
 import com.queueapp.model.Customer;
+import com.queueapp.model.DeskSpecialization;
 import com.queueapp.model.ServiceType;
 import com.queueapp.model.Token;
 import com.queueapp.model.TokenStatus;
@@ -14,7 +15,7 @@ import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Thread-safe implementation of IQueueManager using PriorityQueue,
- * explicit ReentrantLock synchronization, and lookup registries.
+ * Anti-Starvation Dynamic SLA Aging, and Smart Skill-Based Desk Routing.
  */
 public class QueueManager implements IQueueManager {
     private final PriorityQueue<Token> priorityQueue;
@@ -72,6 +73,73 @@ public class QueueManager implements IQueueManager {
         }
     }
 
+    /**
+     * Smart Skill-Based Dispatcher:
+     * Attempts to find a matching waiting token for counter specialization,
+     * while strictly honoring SLA Breached and VIP tokens first.
+     */
+    public Token serveNextForCounter(ServiceCounter counter) throws QueueEmptyException, CounterUnavailableException {
+        if (counter == null) {
+            throw new CounterUnavailableException("Counter object cannot be null.");
+        }
+
+        lock.lock();
+        try {
+            if (priorityQueue.isEmpty()) {
+                throw new QueueEmptyException("No customers currently waiting in queue.");
+            }
+
+            List<Token> snapshot = new ArrayList<>(priorityQueue);
+            Collections.sort(snapshot); // Sorted by effective priority
+
+            Token selectedToken = null;
+
+            // 1. If highest priority token is critically aged / SLA breached or VIP, serve it immediately
+            Token topToken = snapshot.get(0);
+            if (topToken.isSlaBreached() || topToken.getCustomer().getPriorityLevel().getRank() == 1) {
+                selectedToken = topToken;
+            } else {
+                // 2. Otherwise, check if counter's specialization has an exact match in the waiting pool
+                DeskSpecialization spec = counter.getSpecialization();
+                for (Token t : snapshot) {
+                    if (spec.getPrimaryService() == t.getServiceType()) {
+                        selectedToken = t;
+                        break;
+                    }
+                }
+                // 3. Fallback: serve top effective priority token
+                if (selectedToken == null) {
+                    selectedToken = topToken;
+                }
+            }
+
+            priorityQueue.remove(selectedToken);
+            selectedToken.markServing(counter.getCounterId());
+            return selectedToken;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Aging Simulation Tick:
+     * Advances simulated waiting time for all waiting tokens,
+     * recalculating priority queue hierarchy dynamically.
+     */
+    public void applyAgingTick(int minutes) {
+        lock.lock();
+        try {
+            List<Token> current = new ArrayList<>(priorityQueue);
+            priorityQueue.clear();
+            for (Token t : current) {
+                t.addSimulatedWaitAging(minutes);
+                priorityQueue.offer(t); // Re-inserts with updated effective score
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
     @Override
     public int calculateEstimatedWaitTime(String tokenId) throws InvalidTokenException {
         if (tokenId == null || tokenId.trim().isEmpty()) {
@@ -86,7 +154,7 @@ public class QueueManager implements IQueueManager {
         }
 
         if (targetToken.getStatus() == TokenStatus.SERVING) {
-            return 0; // Already being served
+            return 0;
         }
 
         if (targetToken.getStatus() == TokenStatus.COMPLETED || targetToken.getStatus() == TokenStatus.CANCELLED) {
@@ -95,7 +163,6 @@ public class QueueManager implements IQueueManager {
 
         lock.lock();
         try {
-            // Sort a snapshot to find position & sum of processing time ahead
             List<Token> sortedWaiting = new ArrayList<>(priorityQueue);
             Collections.sort(sortedWaiting);
 
@@ -114,7 +181,6 @@ public class QueueManager implements IQueueManager {
                 return 0;
             }
 
-            // Distribute load across active service counters
             int effectiveCounters = Math.max(1, activeCounterCount);
             return (int) Math.ceil((double) totalMinutesAhead / effectiveCounters);
         } finally {
@@ -160,11 +226,28 @@ public class QueueManager implements IQueueManager {
         }
     }
 
+    public List<Token> getAllTokensSnapshot() {
+        return new ArrayList<>(allTokensRegistry.values());
+    }
+
     @Override
     public int getWaitingCount() {
         lock.lock();
         try {
             return priorityQueue.size();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public int getSlaBreachedCount() {
+        lock.lock();
+        try {
+            int count = 0;
+            for (Token t : priorityQueue) {
+                if (t.isSlaBreached()) count++;
+            }
+            return count;
         } finally {
             lock.unlock();
         }

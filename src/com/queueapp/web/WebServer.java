@@ -19,8 +19,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 /**
- * Built-in Lightweight HTTP Server & REST API bridge for the Java OOP Queue System.
- * Hosts the interactive Web UI and real-time backend endpoints on localhost.
+ * Enterprise Multi-Terminal Web Server & REST API.
+ * Hosts Self-Service Kiosk, Public TV Announcement Board (with Speech Synthesis),
+ * Teller Desk Workstation, and Executive SLA & CSAT Analytics.
  */
 public class WebServer {
     private final int port;
@@ -37,21 +38,20 @@ public class WebServer {
     public void start() throws IOException {
         server = HttpServer.create(new InetSocketAddress(port), 0);
 
-        // Webpage endpoint
         server.createContext("/", new StaticPageHandler());
-
-        // REST API endpoints
         server.createContext("/api/status", new StatusHandler());
         server.createContext("/api/issue", new IssueTokenHandler());
         server.createContext("/api/serve", new ServeTokenHandler());
         server.createContext("/api/cancel", new CancelTokenHandler());
         server.createContext("/api/ewt", new EwtHandler());
+        server.createContext("/api/feedback", new FeedbackHandler());
+        server.createContext("/api/aging/tick", new AgingTickHandler());
         server.createContext("/api/populate", new PopulateHandler());
         server.createContext("/api/simulation/toggle", new SimulationToggleHandler());
 
         server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
         server.start();
-        System.out.println("🌐 Web Dashboard successfully launched at: http://localhost:" + port);
+        System.out.println("🌐 High-End Digital Queue Hub launched at: http://localhost:" + port);
     }
 
     public void stop() {
@@ -89,9 +89,10 @@ public class WebServer {
             json.append("{");
             json.append("\"simulationRunning\":").append(counterManager.isSimulationRunning()).append(",");
             json.append("\"waitingCount\":").append(waiting.size()).append(",");
+            json.append("\"slaBreachedCount\":").append(queueManager.getSlaBreachedCount()).append(",");
             json.append("\"activeCounters\":").append(counters.size()).append(",");
 
-            // Waiting tokens array
+            // Waiting tokens
             json.append("\"waitingTokens\":[");
             for (int i = 0; i < waiting.size(); i++) {
                 Token t = waiting.get(i);
@@ -104,12 +105,15 @@ public class WebServer {
                         .append("\"service\":\"").append(escapeJson(t.getServiceType().getServiceName())).append("\",")
                         .append("\"time\":\"").append(t.getFormattedIssueTime()).append("\",")
                         .append("\"estMinutes\":").append(t.getEstimatedServiceMinutes()).append(",")
+                        .append("\"elapsedMinutes\":").append(t.getActualElapsedWaitMinutes()).append(",")
+                        .append("\"effectiveScore\":").append(String.format(Locale.US, "%.2f", t.getEffectivePriorityScore())).append(",")
+                        .append("\"isSlaBreached\":").append(t.isSlaBreached()).append(",")
                         .append("\"status\":\"").append(t.getStatus().name()).append("\"")
                         .append("}");
             }
             json.append("],");
 
-            // Counters array
+            // Counters
             json.append("\"counters\":[");
             int cIndex = 0;
             for (ServiceCounter c : counters) {
@@ -118,8 +122,11 @@ public class WebServer {
                 json.append("{")
                         .append("\"id\":").append(c.getCounterId()).append(",")
                         .append("\"name\":\"").append(escapeJson(c.getCounterName())).append("\",")
+                        .append("\"specialization\":\"").append(escapeJson(c.getSpecialization().getDisplayName())).append("\",")
                         .append("\"isBusy\":").append(c.isBusy()).append(",")
-                        .append("\"servedCount\":").append(c.getServedCount()).append(",");
+                        .append("\"servedCount\":").append(c.getServedCount()).append(",")
+                        .append("\"avgHandlingTime\":").append(String.format(Locale.US, "%.1f", c.getAverageHandlingTimeMinutes())).append(",")
+                        .append("\"avgCsat\":").append(String.format(Locale.US, "%.1f", c.getAverageCsat())).append(",");
                 if (cur != null) {
                     json.append("\"serving\":{")
                             .append("\"id\":\"").append(escapeJson(cur.getFormattedTokenId())).append("\",")
@@ -182,8 +189,8 @@ public class WebServer {
                 ewt = queueManager.calculateEstimatedWaitTime(token.getFormattedTokenId());
             } catch (Exception ignored) {}
 
-            String json = String.format("{\"success\":true,\"tokenId\":\"%s\",\"customerName\":\"%s\",\"priority\":\"%s\",\"estWait\":%d}",
-                    token.getFormattedTokenId(), escapeJson(customer.getName()), customer.getPriorityLevel().name(), ewt);
+            String json = String.format(Locale.US, "{\"success\":true,\"tokenId\":\"%s\",\"customerName\":\"%s\",\"priority\":\"%s\",\"service\":\"%s\",\"estWait\":%d,\"estDuration\":%d}",
+                    token.getFormattedTokenId(), escapeJson(customer.getName()), customer.getPriorityLevel().name(), escapeJson(serviceType.getServiceName()), ewt, token.getEstimatedServiceMinutes());
 
             sendJsonResponse(exchange, 200, json);
         }
@@ -206,12 +213,10 @@ public class WebServer {
             try {
                 ServiceCounter counter = counterManager.getCounter(counterId);
                 Token served = counter.serveNextManual();
-                String json = String.format("{\"success\":true,\"tokenId\":\"%s\",\"customer\":\"%s\",\"counterId\":%d,\"counterName\":\"%s\"}",
-                        served.getFormattedTokenId(), escapeJson(served.getCustomer().getName()), counter.getCounterId(), escapeJson(counter.getCounterName()));
+                String json = String.format("{\"success\":true,\"tokenId\":\"%s\",\"customer\":\"%s\",\"counterId\":%d,\"counterName\":\"%s\",\"specialization\":\"%s\"}",
+                        served.getFormattedTokenId(), escapeJson(served.getCustomer().getName()), counter.getCounterId(), escapeJson(counter.getCounterName()), escapeJson(counter.getSpecialization().getDisplayName()));
                 sendJsonResponse(exchange, 200, json);
-            } catch (QueueEmptyException e) {
-                sendJsonResponse(exchange, 400, "{\"success\":false,\"error\":\"" + escapeJson(e.getMessage()) + "\"}");
-            } catch (CounterUnavailableException e) {
+            } catch (QueueEmptyException | CounterUnavailableException e) {
                 sendJsonResponse(exchange, 400, "{\"success\":false,\"error\":\"" + escapeJson(e.getMessage()) + "\"}");
             }
         }
@@ -252,6 +257,54 @@ public class WebServer {
         }
     }
 
+    private class FeedbackHandler implements HttpHandler {
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+                sendResponse(exchange, 405, "Method Not Allowed");
+                return;
+            }
+            Map<String, String> params = parseQueryParams(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            String tokenId = params.getOrDefault("tokenId", "");
+            int rating = 5;
+            try {
+                rating = Integer.parseInt(params.getOrDefault("rating", "5"));
+            } catch (Exception ignored) {}
+            String comments = params.getOrDefault("comments", "Excellent service");
+
+            Token token = queueManager.findTokenById(tokenId);
+            if (token != null) {
+                CustomerFeedback fb = new CustomerFeedback(rating, comments);
+                token.setFeedback(fb);
+                if (token.getAssignedCounterId() != null) {
+                    try {
+                        ServiceCounter sc = counterManager.getCounter(token.getAssignedCounterId());
+                        sc.recordFeedback(fb);
+                    } catch (Exception ignored) {}
+                }
+            }
+            sendJsonResponse(exchange, 200, "{\"success\":true,\"message\":\"CSAT Feedback recorded successfully!\"}");
+        }
+    }
+
+    private class AgingTickHandler implements HttpHandler {
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+                sendResponse(exchange, 405, "Method Not Allowed");
+                return;
+            }
+            Map<String, String> params = parseQueryParams(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            int minutes = 5;
+            try {
+                minutes = Integer.parseInt(params.getOrDefault("minutes", "5"));
+            } catch (Exception ignored) {}
+
+            queueManager.applyAgingTick(minutes);
+            sendJsonResponse(exchange, 200, "{\"success\":true,\"message\":\"Applied +" + minutes + " minutes anti-starvation aging tick!\"}");
+        }
+    }
+
     private class PopulateHandler implements HttpHandler {
         @Override
         public void handle(HttpExchange exchange) throws IOException {
@@ -260,13 +313,13 @@ public class WebServer {
                 return;
             }
 
-            queueManager.issueToken(new RegularCustomer("CUST-101", "John Doe"), ServiceType.QUICK_CASH);
-            queueManager.issueToken(new RegularCustomer("CUST-102", "Robert Brown"), ServiceType.LOAN_CONSULTATION);
+            queueManager.issueToken(new RegularCustomer("CUST-101", "David Miller"), ServiceType.QUICK_CASH);
+            queueManager.issueToken(new RegularCustomer("CUST-102", "Sarah Connor"), ServiceType.LOAN_CONSULTATION);
             queueManager.issueToken(new SeniorCustomer("CUST-201", "Martha Stewart", 68), ServiceType.ACCOUNT_SERVICES);
             queueManager.issueToken(new VIPCustomer("CUST-301", "Elena Vance", "Platinum"), ServiceType.LOAN_CONSULTATION);
             queueManager.issueToken(new SeniorCustomer("CUST-202", "Arthur Pendelton", 72), ServiceType.GENERAL_INQUIRY);
 
-            sendJsonResponse(exchange, 200, "{\"success\":true,\"message\":\"Sample test tokens populated successfully!\"}");
+            sendJsonResponse(exchange, 200, "{\"success\":true,\"message\":\"Realistic VIP, Senior & Regular tokens loaded!\"}");
         }
     }
 
@@ -282,8 +335,7 @@ public class WebServer {
                 counterManager.stopSimulation();
             } else {
                 if (queueManager.getWaitingCount() == 0) {
-                    // Seed if empty
-                    queueManager.issueToken(new RegularCustomer("CUST-101", "John Doe"), ServiceType.QUICK_CASH);
+                    queueManager.issueToken(new RegularCustomer("CUST-101", "David Miller"), ServiceType.QUICK_CASH);
                     queueManager.issueToken(new SeniorCustomer("CUST-201", "Martha Stewart", 68), ServiceType.ACCOUNT_SERVICES);
                     queueManager.issueToken(new VIPCustomer("CUST-301", "Elena Vance", "Platinum"), ServiceType.LOAN_CONSULTATION);
                 }
@@ -339,104 +391,150 @@ public class WebServer {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Digital Queue & Token Management System | Java OOP</title>
+    <title>OmniQueue Pro | Enterprise Digital Queue & Token Hub</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
     <style>
         :root {
-            --bg-primary: #0b0f19;
-            --bg-secondary: #131b2e;
-            --bg-card: rgba(23, 32, 54, 0.7);
+            --bg-canvas: #090d16;
+            --bg-surface: #111827;
+            --bg-card: rgba(17, 24, 39, 0.75);
             --border: rgba(255, 255, 255, 0.08);
-            --border-hover: rgba(99, 102, 241, 0.4);
-            --text-main: #f8fafc;
-            --text-muted: #94a3b8;
-            --primary: #6366f1;
-            --primary-hover: #4f46e5;
-            --vip-badge: linear-gradient(135deg, #f59e0b, #d97706);
-            --senior-badge: linear-gradient(135deg, #06b6d4, #0891b2);
-            --regular-badge: linear-gradient(135deg, #64748b, #475569);
+            --border-active: #6366f1;
+            --text-primary: #f8fafc;
+            --text-secondary: #94a3b8;
+            --primary: #4f46e5;
+            --primary-glow: rgba(99, 102, 241, 0.35);
+            --vip-gold: #f59e0b;
+            --senior-cyan: #06b6d4;
+            --regular-slate: #64748b;
             --success: #10b981;
             --danger: #ef4444;
-            --radius-lg: 16px;
-            --radius-md: 10px;
+            --font-mono: 'JetBrains Mono', monospace;
         }
 
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-            font-family: 'Plus Jakarta Sans', sans-serif;
-        }
-
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Plus Jakarta Sans', sans-serif; }
         body {
-            background-color: var(--bg-primary);
-            color: var(--text-main);
+            background-color: var(--bg-canvas);
+            color: var(--text-primary);
             min-height: 100vh;
             background-image: 
-                radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.15) 0px, transparent 50%),
-                radial-gradient(at 100% 100%, rgba(16, 185, 129, 0.1) 0px, transparent 50%);
+                radial-gradient(at 0% 0%, rgba(79, 70, 229, 0.18) 0px, transparent 45%),
+                radial-gradient(at 100% 100%, rgba(16, 185, 129, 0.12) 0px, transparent 45%);
             background-attachment: fixed;
-            padding: 24px;
+            display: flex;
+            flex-direction: column;
         }
 
-        .container {
-            max-width: 1400px;
-            margin: 0 auto;
-        }
-
-        header {
+        /* Top Navigation Bar */
+        .navbar {
+            background: rgba(17, 24, 39, 0.85);
+            backdrop-filter: blur(20px);
+            border-bottom: 1px solid var(--border);
+            padding: 14px 28px;
             display: flex;
             justify-content: space-between;
             align-items: center;
-            padding-bottom: 24px;
-            border-bottom: 1px solid var(--border);
-            margin-bottom: 28px;
-            flex-wrap: wrap;
-            gap: 16px;
+            position: sticky;
+            top: 0;
+            z-index: 50;
         }
 
-        .logo-area {
+        .brand {
             display: flex;
             align-items: center;
             gap: 12px;
         }
 
-        .logo-icon {
-            width: 48px;
-            height: 48px;
-            background: linear-gradient(135deg, #6366f1, #8b5cf6);
-            border-radius: 12px;
+        .brand-badge {
+            width: 38px;
+            height: 38px;
+            background: linear-gradient(135deg, #6366f1, #a855f7);
+            border-radius: 10px;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 24px;
-            box-shadow: 0 8px 24px rgba(99, 102, 241, 0.3);
+            font-size: 20px;
+            box-shadow: 0 4px 14px var(--primary-glow);
         }
 
-        h1 {
-            font-size: 1.5rem;
+        .brand-title {
+            font-size: 1.15rem;
             font-weight: 800;
             letter-spacing: -0.02em;
         }
 
-        .subtitle {
-            font-size: 0.875rem;
-            color: var(--text-muted);
+        .brand-sub {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
         }
 
-        .top-actions {
+        .nav-tabs {
             display: flex;
-            gap: 12px;
+            gap: 6px;
+            background: #0b1120;
+            padding: 5px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
         }
 
+        .nav-tab {
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 0.825rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+            border: none;
+            background: transparent;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .nav-tab.active {
+            background: var(--primary);
+            color: #fff;
+            box-shadow: 0 2px 10px var(--primary-glow);
+        }
+
+        .nav-tab:hover:not(.active) {
+            color: #fff;
+            background: rgba(255, 255, 255, 0.04);
+        }
+
+        /* Views Container */
+        .view-content {
+            padding: 28px;
+            max-width: 1440px;
+            margin: 0 auto;
+            width: 100%;
+            flex: 1;
+        }
+
+        .tab-panel {
+            display: none;
+            animation: fadeIn 0.3s ease;
+        }
+
+        .tab-panel.active {
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Buttons & UI Controls */
         .btn {
-            background: var(--bg-secondary);
+            background: rgba(255, 255, 255, 0.05);
             border: 1px solid var(--border);
-            color: var(--text-main);
+            color: var(--text-primary);
             padding: 10px 18px;
-            border-radius: var(--radius-md);
+            border-radius: 10px;
             font-weight: 600;
             font-size: 0.875rem;
             cursor: pointer;
@@ -447,19 +545,20 @@ public class WebServer {
         }
 
         .btn:hover {
-            border-color: var(--border-hover);
+            border-color: rgba(99, 102, 241, 0.5);
+            background: rgba(99, 102, 241, 0.1);
             transform: translateY(-1px);
         }
 
         .btn-primary {
-            background: linear-gradient(135deg, var(--primary), #8b5cf6);
+            background: linear-gradient(135deg, #4f46e5, #7c3aed);
             border: none;
-            box-shadow: 0 4px 14px rgba(99, 102, 241, 0.35);
+            box-shadow: 0 4px 14px var(--primary-glow);
         }
 
         .btn-primary:hover {
             opacity: 0.95;
-            box-shadow: 0 6px 20px rgba(99, 102, 241, 0.45);
+            box-shadow: 0 6px 20px var(--primary-glow);
         }
 
         .btn-success {
@@ -467,26 +566,13 @@ public class WebServer {
             border: none;
         }
 
-        .grid {
-            display: grid;
-            grid-template-columns: 380px 1fr;
-            gap: 24px;
-        }
-
-        @media (max-width: 1024px) {
-            .grid {
-                grid-template-columns: 1fr;
-            }
-        }
-
         .card {
             background: var(--bg-card);
             backdrop-filter: blur(16px);
             border: 1px solid var(--border);
-            border-radius: var(--radius-lg);
+            border-radius: 18px;
             padding: 24px;
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
-            margin-bottom: 24px;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
         }
 
         .card-header {
@@ -497,158 +583,121 @@ public class WebServer {
         }
 
         .card-title {
-            font-size: 1.125rem;
+            font-size: 1.15rem;
             font-weight: 700;
             display: flex;
             align-items: center;
             gap: 10px;
         }
 
-        .form-group {
-            margin-bottom: 16px;
+        /* Kiosk Styles */
+        .kiosk-container {
+            display: grid;
+            grid-template-columns: 1fr 420px;
+            gap: 28px;
         }
 
-        label {
-            display: block;
-            font-size: 0.8125rem;
-            font-weight: 600;
-            color: var(--text-muted);
-            margin-bottom: 8px;
-            text-transform: uppercase;
+        @media (max-width: 960px) {
+            .kiosk-container { grid-template-columns: 1fr; }
+        }
+
+        .kiosk-categories {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 14px;
+            margin-bottom: 20px;
+        }
+
+        .category-card {
+            background: rgba(255, 255, 255, 0.02);
+            border: 2px solid var(--border);
+            border-radius: 14px;
+            padding: 16px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .category-card.selected {
+            border-color: var(--primary);
+            background: rgba(99, 102, 241, 0.12);
+        }
+
+        .ticket-receipt-card {
+            background: #fff;
+            color: #0f172a;
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+            position: relative;
+            overflow: hidden;
+            border-top: 6px solid #4f46e5;
+        }
+
+        .ticket-token-huge {
+            font-family: var(--font-mono);
+            font-size: 2.5rem;
+            font-weight: 800;
+            color: #1e1b4b;
+            text-align: center;
+            margin: 12px 0;
             letter-spacing: 0.05em;
         }
 
-        input, select {
-            width: 100%;
-            background: #0f172a;
-            border: 1px solid var(--border);
-            color: var(--text-main);
-            padding: 12px 16px;
-            border-radius: var(--radius-md);
-            font-size: 0.9375rem;
-            outline: none;
-            transition: border-color 0.2s;
-        }
-
-        input:focus, select:focus {
-            border-color: var(--primary);
-        }
-
-        /* Counters Section */
-        .counters-grid {
+        /* Public TV Board */
+        .tv-board-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-            gap: 16px;
+            grid-template-columns: 1fr 400px;
+            gap: 24px;
+        }
+
+        .now-calling-card {
+            background: linear-gradient(135deg, #1e1b4b, #0f172a);
+            border: 2px solid #6366f1;
+            border-radius: 20px;
+            padding: 32px;
+            text-align: center;
+            box-shadow: 0 0 50px rgba(99, 102, 241, 0.25);
             margin-bottom: 24px;
         }
 
-        .counter-card {
-            background: rgba(15, 23, 42, 0.7);
-            border: 1px solid var(--border);
-            border-radius: var(--radius-lg);
-            padding: 20px;
-            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-            position: relative;
-            overflow: hidden;
-        }
-
-        .counter-card.busy {
-            border-color: rgba(245, 158, 11, 0.4);
-            box-shadow: 0 0 20px rgba(245, 158, 11, 0.1);
-        }
-
-        .counter-card.idle {
-            border-color: rgba(16, 185, 129, 0.3);
-        }
-
-        .counter-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 12px;
-        }
-
-        .counter-name {
-            font-weight: 700;
-            font-size: 1rem;
-        }
-
-        .status-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            display: inline-block;
-            margin-right: 6px;
-        }
-
-        .status-dot.idle { background: var(--success); box-shadow: 0 0 8px var(--success); }
-        .status-dot.busy { background: #f59e0b; box-shadow: 0 0 8px #f59e0b; }
-
-        .counter-serving-box {
-            background: rgba(255, 255, 255, 0.03);
-            border-radius: var(--radius-md);
-            padding: 12px;
-            margin: 12px 0;
-            text-align: center;
-            min-height: 74px;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-        }
-
-        .serving-token-id {
-            font-size: 1.25rem;
+        .tv-token-display {
+            font-family: var(--font-mono);
+            font-size: 4rem;
             font-weight: 800;
             color: #38bdf8;
-            letter-spacing: 0.05em;
+            letter-spacing: 0.08em;
+            margin: 16px 0;
+            text-shadow: 0 0 25px rgba(56, 189, 248, 0.6);
         }
 
-        .serving-customer-name {
-            font-size: 0.8125rem;
-            color: var(--text-muted);
+        /* Teller Terminal */
+        .teller-grid {
+            display: grid;
+            grid-template-columns: 320px 1fr;
+            gap: 24px;
         }
 
-        .counter-footer {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-top: 8px;
-        }
-
-        .stats-text {
-            font-size: 0.75rem;
-            color: var(--text-muted);
-        }
-
-        /* Queue Table */
-        .table-responsive {
-            overflow-x: auto;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            text-align: left;
-        }
-
-        th {
-            font-size: 0.75rem;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            color: var(--text-muted);
-            padding: 12px 16px;
-            border-bottom: 1px solid var(--border);
-        }
-
-        td {
-            padding: 14px 16px;
-            font-size: 0.875rem;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-        }
-
-        tr:hover td {
+        .desk-selector-card {
             background: rgba(255, 255, 255, 0.02);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 16px;
+            margin-bottom: 12px;
+            cursor: pointer;
+            transition: all 0.2s;
         }
+
+        .desk-selector-card.active {
+            border-color: #6366f1;
+            background: rgba(99, 102, 241, 0.15);
+        }
+
+        /* Table & Badges */
+        table { width: 100%; border-collapse: collapse; text-align: left; }
+        th { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary); padding: 12px 14px; border-bottom: 1px solid var(--border); }
+        td { padding: 14px; font-size: 0.875rem; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
+        tr:hover td { background: rgba(255, 255, 255, 0.02); }
 
         .badge {
             display: inline-block;
@@ -656,331 +705,530 @@ public class WebServer {
             border-radius: 9999px;
             font-size: 0.75rem;
             font-weight: 700;
-            letter-spacing: 0.03em;
         }
 
-        .badge-vip { background: var(--vip-badge); color: #fff; }
-        .badge-senior { background: var(--senior-badge); color: #fff; }
-        .badge-regular { background: var(--regular-badge); color: #fff; }
+        .badge-vip { background: #b45309; color: #fef3c7; }
+        .badge-senior { background: #0e7490; color: #cffafe; }
+        .badge-regular { background: #334155; color: #cbd5e1; }
+        .badge-breach { background: #dc2626; color: #fee2e2; animation: pulse 1.5s infinite; }
 
-        .token-cell {
-            font-weight: 700;
-            font-size: 0.9375rem;
-            color: #38bdf8;
-        }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
 
-        .empty-state {
-            text-align: center;
-            padding: 40px 20px;
-            color: var(--text-muted);
-        }
-
-        .announcement-toast {
+        /* Toast Announcement */
+        .toast {
             position: fixed;
             bottom: 24px;
             right: 24px;
             background: #1e1b4b;
             border: 1px solid #6366f1;
-            padding: 16px 20px;
-            border-radius: var(--radius-lg);
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            padding: 16px 22px;
+            border-radius: 14px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
             display: flex;
             align-items: center;
             gap: 12px;
             transform: translateY(150%);
-            transition: transform 0.3s ease;
-            z-index: 100;
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 1000;
         }
 
-        .announcement-toast.show {
-            transform: translateY(0);
-        }
+        .toast.show { transform: translateY(0); }
     </style>
 </head>
 <body>
-    <div class="container">
-        <header>
-            <div class="logo-area">
-                <div class="logo-icon">🎟️</div>
-                <div>
-                    <h1>Digital Queue & Priority Token Management</h1>
-                    <div class="subtitle">Multi-threaded Concurrent Java OOP Backend Simulator</div>
-                </div>
-            </div>
-            <div class="top-actions">
-                <button class="btn" onclick="populateSampleData()">🧪 Load Demo Data</button>
-                <button class="btn btn-success" id="simBtn" onclick="toggleSimulation()">🤖 Start Auto Simulation</button>
-            </div>
-        </header>
 
-        <div class="grid">
-            <!-- Sidebar / Issue Token Form -->
+    <!-- Main Navigation Bar -->
+    <nav class="navbar">
+        <div class="brand">
+            <div class="brand-badge">⚡</div>
             <div>
+                <div class="brand-title">OmniQueue Pro</div>
+                <div class="brand-sub">Java OOP Multi-Channel Smart Queue Platform</div>
+            </div>
+        </div>
+
+        <div class="nav-tabs">
+            <button class="nav-tab active" onclick="switchTab('kiosk')">📱 Self-Service Kiosk</button>
+            <button class="nav-tab" onclick="switchTab('tv')">📺 Public TV Board</button>
+            <button class="nav-tab" onclick="switchTab('teller')">💻 Teller Desk Terminal</button>
+            <button class="nav-tab" onclick="switchTab('analytics')">📈 SLA & CSAT Analytics</button>
+        </div>
+
+        <div style="display:flex; gap:10px;">
+            <button class="btn" onclick="populateDemoData()">🧪 Seed Data</button>
+            <button class="btn btn-success" id="simToggleBtn" onclick="toggleSimulation()">🤖 Auto-Simulate</button>
+        </div>
+    </nav>
+
+    <!-- Main Container -->
+    <div class="view-content">
+
+        <!-- TAB 1: SELF-SERVICE KIOSK -->
+        <div id="tab-kiosk" class="tab-panel active">
+            <div class="kiosk-container">
                 <div class="card">
                     <div class="card-header">
-                        <div class="card-title">🎫 Issue New Token</div>
+                        <div class="card-title">🎟️ Welcome! Please Take a Token</div>
+                        <div style="font-size:0.825rem; color:var(--text-secondary);">Touch Screen Self-Service Kiosk</div>
                     </div>
-                    <form id="tokenForm" onsubmit="handleFormSubmit(event)">
-                        <div class="form-group">
-                            <label>Customer Full Name</label>
-                            <input type="text" id="custName" placeholder="e.g. Alice Walker" required>
+                    <form onsubmit="handleKioskSubmit(event)">
+                        <div style="margin-bottom: 18px;">
+                            <label style="display:block; font-size:0.8rem; font-weight:700; color:var(--text-secondary); margin-bottom:8px; text-transform:uppercase;">1. Enter Your Full Name</label>
+                            <input type="text" id="kioskName" placeholder="e.g. Alex Morgan" required style="width:100%; background:#0b1120; border:1px solid var(--border); color:#fff; padding:14px; border-radius:10px; font-size:1rem;">
                         </div>
-                        <div class="form-group">
-                            <label>Priority Category</label>
-                            <select id="prioritySelect" onchange="handlePriorityChange()">
-                                <option value="REGULAR">Regular Customer (Standard FIFO)</option>
-                                <option value="SENIOR">Senior Citizen (Priority Level 2)</option>
-                                <option value="VIP">VIP Client (Priority Level 1 - Top)</option>
+
+                        <div style="margin-bottom: 18px;">
+                            <label style="display:block; font-size:0.8rem; font-weight:700; color:var(--text-secondary); margin-bottom:8px; text-transform:uppercase;">2. Select Customer Category</label>
+                            <div class="kiosk-categories">
+                                <div class="category-card selected" id="cat-reg" onclick="selectKioskCategory('REGULAR')">
+                                    <div style="font-size:24px; margin-bottom:6px;">👤</div>
+                                    <div style="font-weight:700; font-size:0.9rem;">Regular</div>
+                                    <div style="font-size:0.75rem; color:var(--text-secondary);">General Queue</div>
+                                </div>
+                                <div class="category-card" id="cat-snr" onclick="selectKioskCategory('SENIOR')">
+                                    <div style="font-size:24px; margin-bottom:6px;">👵</div>
+                                    <div style="font-weight:700; font-size:0.9rem;">Senior Citizen</div>
+                                    <div style="font-size:0.75rem; color:var(--text-secondary);">Priority Desk (60+)</div>
+                                </div>
+                                <div class="category-card" id="cat-vip" onclick="selectKioskCategory('VIP')">
+                                    <div style="font-size:24px; margin-bottom:6px;">👑</div>
+                                    <div style="font-weight:700; font-size:0.9rem;">VIP Executive</div>
+                                    <div style="font-size:0.75rem; color:var(--text-secondary);">Fast-Track Access</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="kioskSeniorBox" style="display:none; margin-bottom:18px;">
+                            <label style="display:block; font-size:0.8rem; font-weight:700; color:var(--text-secondary); margin-bottom:8px;">Senior Age (Must be 60+)</label>
+                            <input type="number" id="kioskAge" value="68" min="60" style="width:100%; background:#0b1120; border:1px solid var(--border); color:#fff; padding:12px; border-radius:10px;">
+                        </div>
+
+                        <div style="margin-bottom: 22px;">
+                            <label style="display:block; font-size:0.8rem; font-weight:700; color:var(--text-secondary); margin-bottom:8px; text-transform:uppercase;">3. Select Requested Service</label>
+                            <select id="kioskService" style="width:100%; background:#0b1120; border:1px solid var(--border); color:#fff; padding:14px; border-radius:10px; font-size:0.95rem;">
+                                <option value="QUICK_CASH">⚡ Quick Cash / Deposit (~3 mins)</option>
+                                <option value="ACCOUNT_SERVICES">📝 Account Opening & Updates (~8 mins)</option>
+                                <option value="LOAN_CONSULTATION">💼 Loan & Wealth Advisory (~15 mins)</option>
+                                <option value="GENERAL_INQUIRY">ℹ️ General Inquiry & Support (~5 mins)</option>
                             </select>
                         </div>
-                        <div class="form-group" id="tierGroup" style="display:none;">
-                            <label>VIP Membership Tier</label>
-                            <select id="vipTier">
-                                <option value="Platinum">Platinum Executive</option>
-                                <option value="Gold">Gold VIP</option>
-                            </select>
-                        </div>
-                        <div class="form-group" id="ageGroup" style="display:none;">
-                            <label>Senior Citizen Age</label>
-                            <input type="number" id="seniorAge" min="60" max="110" value="68">
-                        </div>
-                        <div class="form-group">
-                            <label>Service Desk Request</label>
-                            <select id="serviceSelect">
-                                <option value="QUICK_CASH">Quick Cash / Deposit (~3 mins)</option>
-                                <option value="ACCOUNT_SERVICES">Account Opening & Updates (~8 mins)</option>
-                                <option value="LOAN_CONSULTATION">Loan & Advisory (~15 mins)</option>
-                                <option value="GENERAL_INQUIRY">General Inquiry (~5 mins)</option>
-                            </select>
-                        </div>
-                        <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center;">
-                            ✨ Generate Priority Token
+
+                        <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center; padding:16px; font-size:1.05rem;">
+                            🖨️ Print & Issue Token
                         </button>
                     </form>
                 </div>
 
-                <!-- Check EWT Widget -->
-                <div class="card">
-                    <div class="card-header">
-                        <div class="card-title">⏱️ Check Estimated Wait Time</div>
-                    </div>
-                    <div style="display:flex; gap:8px;">
-                        <input type="text" id="ewtTokenInput" placeholder="e.g. VIP-101 or REG-102">
-                        <button class="btn btn-primary" onclick="queryEwt()">Check</button>
-                    </div>
-                    <div id="ewtResult" style="margin-top:14px; font-size:0.875rem; color:var(--text-muted);"></div>
-                </div>
-            </div>
-
-            <!-- Main Content Area -->
-            <div>
-                <!-- Service Desks Overview -->
-                <div class="card">
-                    <div class="card-header">
-                        <div class="card-title">🏢 Multi-Threaded Service Desks</div>
-                        <div style="font-size:0.8125rem; color:var(--text-muted);" id="activeCountText">3 Active Desks</div>
-                    </div>
-                    <div class="counters-grid" id="countersContainer">
-                        <!-- Populated by JS -->
-                    </div>
-                </div>
-
-                <!-- Live Priority Queue Table -->
-                <div class="card">
-                    <div class="card-header">
-                        <div class="card-title">📊 Live Priority Queue Schedule</div>
-                        <div class="badge" id="waitingCountBadge" style="background:#312e81; color:#c7d2fe;">0 Waiting</div>
-                    </div>
-                    <div class="table-responsive">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Rank Order</th>
-                                    <th>Token ID</th>
-                                    <th>Customer Name</th>
-                                    <th>Priority Tier</th>
-                                    <th>Service Required</th>
-                                    <th>Issue Time</th>
-                                    <th>Est. Duration</th>
-                                    <th>Action</th>
-                                </tr>
-                            </thead>
-                            <tbody id="queueTableBody">
-                                <tr>
-                                    <td colspan="8" class="empty-state">No customers in queue. Issue a token to get started!</td>
-                                </tr>
-                            </tbody>
-                        </table>
+                <!-- Digital Ticket Pass -->
+                <div>
+                    <div class="card-title" style="margin-bottom:14px;">🎫 Digital Boarding Ticket Pass</div>
+                    <div class="ticket-receipt-card" id="ticketPassView">
+                        <div style="text-align:center; font-size:0.75rem; font-weight:800; letter-spacing:0.1em; color:#6366f1; text-transform:uppercase;">OMNIQUEUE DIGITAL PASS</div>
+                        <div class="ticket-token-huge" id="passTokenId">REG-100</div>
+                        <div style="text-align:center; font-size:0.9rem; font-weight:700; color:#334155; margin-bottom:14px;" id="passCustomerName">Guest Customer</div>
+                        <hr style="border:none; border-top:1px dashed #cbd5e1; margin: 14px 0;">
+                        <div style="display:flex; justify-content:space-between; font-size:0.825rem; margin-bottom:8px;">
+                            <span style="color:#64748b;">Service:</span>
+                            <strong id="passService">Quick Cash</strong>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; font-size:0.825rem; margin-bottom:8px;">
+                            <span style="color:#64748b;">Priority Tier:</span>
+                            <strong id="passPriority">Regular Priority</strong>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; font-size:0.825rem; margin-bottom:8px;">
+                            <span style="color:#64748b;">Est. Wait Time:</span>
+                            <strong style="color:#4f46e5;" id="passWait">~0 mins</strong>
+                        </div>
+                        <div style="text-align:center; margin-top:16px; padding:10px; background:#f1f5f9; border-radius:10px; font-size:0.75rem; color:#475569;">
+                            📲 Scan or show this token when your number is called on the display board.
+                        </div>
                     </div>
                 </div>
             </div>
+        </div>
+
+        <!-- TAB 2: PUBLIC HIGH-VIS TV ANNOUNCEMENT BOARD -->
+        <div id="tab-tv" class="tab-panel">
+            <div class="tv-board-grid">
+                <div>
+                    <div class="now-calling-card">
+                        <div style="font-size:1.1rem; font-weight:700; letter-spacing:0.1em; color:#818cf8; text-transform:uppercase;">🔔 ATTENTION PLEASE • NOW SERVING</div>
+                        <div class="tv-token-display" id="tvHeroToken">--</div>
+                        <div style="font-size:1.4rem; font-weight:700; color:#fff;" id="tvHeroCustomer">Waiting for Next Call...</div>
+                        <div style="font-size:1rem; color:#38bdf8; margin-top:6px;" id="tvHeroCounter">--</div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-title">🏢 Active Desk Statuses</div>
+                        <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:16px; margin-top:16px;" id="tvCountersGrid">
+                            <!-- Populated via JS -->
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title">📋 Upcoming in Queue</div>
+                            <span class="badge" id="tvWaitBadge" style="background:#312e81; color:#c7d2fe;">0 Waiting</span>
+                        </div>
+                        <div style="max-height: 480px; overflow-y:auto;" id="tvUpcomingList">
+                            <!-- Populated via JS -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 3: TELLER DESK TERMINAL -->
+        <div id="tab-teller" class="tab-panel">
+            <div class="teller-grid">
+                <div>
+                    <div class="card-title" style="margin-bottom:14px;">👤 Select Active Desk</div>
+                    <div id="tellerDeskList">
+                        <!-- Desks -->
+                    </div>
+                </div>
+
+                <div>
+                    <div class="card" id="tellerActiveDeskCard">
+                        <div class="card-header">
+                            <div>
+                                <div class="card-title" id="tellerDeskTitle">Desk #1: Express Fast-Track</div>
+                                <div style="font-size:0.8rem; color:#818cf8;" id="tellerDeskSpec">Specialization: Quick Cash</div>
+                            </div>
+                            <div class="badge" id="tellerDeskStatusBadge" style="background:#10b981; color:#fff;">READY</div>
+                        </div>
+
+                        <div style="background:rgba(255,255,255,0.02); border:1px solid var(--border); border-radius:14px; padding:24px; text-align:center; margin-bottom:20px;">
+                            <div style="font-size:0.8rem; color:var(--text-secondary); text-transform:uppercase;">Currently Serving Customer</div>
+                            <div style="font-family:var(--font-mono); font-size:2.8rem; font-weight:800; color:#38bdf8; margin:10px 0;" id="tellerServingToken">--</div>
+                            <div style="font-size:1.1rem; font-weight:600;" id="tellerServingName">No active customer</div>
+                            <div style="font-size:0.85rem; color:var(--text-secondary);" id="tellerServingService">--</div>
+                        </div>
+
+                        <div style="display:flex; gap:14px;">
+                            <button class="btn btn-primary" style="flex:1; justify-content:center; padding:14px;" onclick="tellerCallNext()">
+                                ⚡ Call Next Priority Token
+                            </button>
+                            <button class="btn btn-success" style="padding:14px 20px;" onclick="openCsatModal()">
+                                ⭐ Complete & Rate CSAT
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 4: SLA & CSAT ANALYTICS -->
+        <div id="tab-analytics" class="tab-panel">
+            <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:16px; margin-bottom:24px;">
+                <div class="card">
+                    <div style="font-size:0.8rem; color:var(--text-secondary);">TOTAL WAITING</div>
+                    <div style="font-size:2rem; font-weight:800; color:#fff; margin-top:6px;" id="statWaiting">0</div>
+                </div>
+                <div class="card">
+                    <div style="font-size:0.8rem; color:var(--text-secondary);">SLA BREACHES RISK</div>
+                    <div style="font-size:2rem; font-weight:800; color:#ef4444; margin-top:6px;" id="statBreaches">0</div>
+                </div>
+                <div class="card">
+                    <div style="font-size:0.8rem; color:var(--text-secondary);">ACTIVE DESKS</div>
+                    <div style="font-size:2rem; font-weight:800; color:#10b981; margin-top:6px;" id="statDesks">3</div>
+                </div>
+                <div class="card">
+                    <div style="font-size:0.8rem; color:var(--text-secondary);">ANTI-STARVATION AGING</div>
+                    <button class="btn" style="margin-top:8px; font-size:0.75rem; width:100%; justify-content:center;" onclick="applyAgingTick(5)">
+                        ⏩ Advance +5 Mins Aging
+                    </button>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">📊 Live Queue Priority Hierarchy (Effective Priority Score Matrix)</div>
+                    <div style="font-size:0.8rem; color:var(--text-secondary);">Dynamic Anti-Starvation Decay in Action</div>
+                </div>
+                <div style="overflow-x:auto;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Rank</th>
+                                <th>Token ID</th>
+                                <th>Customer</th>
+                                <th>Base Tier</th>
+                                <th>Elapsed Wait</th>
+                                <th>Effective Dynamic Score</th>
+                                <th>SLA Status</th>
+                                <th>Service</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="analyticsTableBody">
+                            <!-- Table -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- CSAT Feedback Survey Modal -->
+    <div id="csatModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); backdrop-filter:blur(8px); z-index:2000; align-items:center; justify-content:center;">
+        <div class="card" style="width:400px; background:#1e1b4b; border:1px solid #6366f1;">
+            <div class="card-title" style="margin-bottom:12px;">⭐ Customer Satisfaction (CSAT)</div>
+            <p style="font-size:0.85rem; color:var(--text-secondary); margin-bottom:16px;">How was the customer's experience at the counter today?</p>
+            <div style="display:flex; justify-content:center; gap:10px; margin-bottom:18px;">
+                <button class="btn" onclick="submitCsat(5)">⭐⭐⭐⭐⭐ (5)</button>
+                <button class="btn" onclick="submitCsat(4)">⭐⭐⭐⭐ (4)</button>
+                <button class="btn" onclick="submitCsat(3)">⭐⭐⭐ (3)</button>
+            </div>
+            <button class="btn" style="width:100%; justify-content:center;" onclick="closeCsatModal()">Skip / Close</button>
         </div>
     </div>
 
     <!-- Announcement Toast -->
-    <div id="toast" class="announcement-toast">
+    <div id="toast" class="toast">
         <span style="font-size:24px;">🔔</span>
         <div>
             <div style="font-weight:700;" id="toastTitle">Now Calling</div>
-            <div style="font-size:0.875rem; color:#c7d2fe;" id="toastBody">Token VIP-101 at Counter #1</div>
+            <div style="font-size:0.85rem; color:#c7d2fe;" id="toastBody">Token at Counter</div>
         </div>
     </div>
 
     <script>
-        let isSimulating = false;
+        let selectedCategory = 'REGULAR';
+        let selectedTellerDeskId = 1;
+        let lastAnnouncedTokenId = null;
+        let latestData = null;
 
-        function handlePriorityChange() {
-            const val = document.getElementById('prioritySelect').value;
-            document.getElementById('tierGroup').style.display = (val === 'VIP') ? 'block' : 'none';
-            document.getElementById('ageGroup').style.display = (val === 'SENIOR') ? 'block' : 'none';
+        function switchTab(tabId) {
+            document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+
+            const tabBtn = Array.from(document.querySelectorAll('.nav-tab')).find(b => b.getAttribute('onclick').includes(tabId));
+            if (tabBtn) tabBtn.classList.add('active');
+
+            const panel = document.getElementById(`tab-${tabId}`);
+            if (panel) panel.classList.add('active');
+        }
+
+        function selectKioskCategory(cat) {
+            selectedCategory = cat;
+            document.querySelectorAll('.category-card').forEach(c => c.classList.remove('selected'));
+            document.getElementById(`cat-${cat.toLowerCase().substring(0,3)}`).classList.add('selected');
+            document.getElementById('kioskSeniorBox').style.display = (cat === 'SENIOR') ? 'block' : 'none';
         }
 
         async function fetchStatus() {
             try {
                 const res = await fetch('/api/status');
-                const data = await res.json();
-                renderDashboard(data);
-            } catch (err) {
-                console.error("Status fetch error:", err);
+                latestData = await res.json();
+                renderAll(latestData);
+            } catch (e) {
+                console.error("Poll error:", e);
             }
         }
 
-        function renderDashboard(data) {
-            // Update Simulation button
-            isSimulating = data.simulationRunning;
-            const simBtn = document.getElementById('simBtn');
-            if (isSimulating) {
+        function renderAll(data) {
+            // Update Sim button
+            const simBtn = document.getElementById('simToggleBtn');
+            if (data.simulationRunning) {
                 simBtn.className = "btn btn-primary";
-                simBtn.innerHTML = "🛑 Stop Auto Simulation";
+                simBtn.innerHTML = "🛑 Stop Simulation";
             } else {
                 simBtn.className = "btn btn-success";
-                simBtn.innerHTML = "🤖 Start Auto Simulation";
+                simBtn.innerHTML = "🤖 Auto-Simulate";
             }
 
-            // Update Counters
-            const countersDiv = document.getElementById('countersContainer');
-            countersDiv.innerHTML = data.counters.map(c => `
-                <div class="counter-card ${c.isBusy ? 'busy' : 'idle'}">
-                    <div class="counter-header">
-                        <span class="counter-name">${c.name}</span>
-                        <span>
-                            <span class="status-dot ${c.isBusy ? 'busy' : 'idle'}"></span>
-                            <span style="font-size:0.75rem; font-weight:600; color: ${c.isBusy ? '#f59e0b' : '#10b981'}">
-                                ${c.isBusy ? 'BUSY' : 'READY'}
-                            </span>
-                        </span>
-                    </div>
-                    <div class="counter-serving-box">
-                        ${c.serving ? `
-                            <div class="serving-token-id">${c.serving.id}</div>
-                            <div class="serving-customer-name">${c.serving.name} (${c.serving.service})</div>
-                        ` : `
-                            <div style="color:var(--text-muted); font-size:0.875rem;">Waiting for Customer</div>
-                        `}
-                    </div>
-                    <div class="counter-footer">
-                        <span class="stats-text">Served: <strong>${c.servedCount}</strong></span>
-                        <button class="btn" style="padding:6px 12px; font-size:0.75rem;" 
-                                onclick="serveNextManual(${c.id})" ${c.isBusy ? 'disabled' : ''}>
-                            ⚡ Call Next
-                        </button>
+            // TV Hero Announcement
+            let activeServing = data.counters.find(c => c.serving);
+            if (activeServing && activeServing.serving.id !== lastAnnouncedTokenId) {
+                lastAnnouncedTokenId = activeServing.serving.id;
+                document.getElementById('tvHeroToken').textContent = activeServing.serving.id;
+                document.getElementById('tvHeroCustomer').textContent = `${activeServing.serving.name} (${activeServing.serving.service})`;
+                document.getElementById('tvHeroCounter').textContent = `Proceed to ${activeServing.name} (${activeServing.specialization})`;
+                
+                // Voice Call Audio Synthesizer!
+                speakAnnouncement(activeServing.serving.id, activeServing.id);
+            }
+
+            // TV Counters Grid
+            document.getElementById('tvCountersGrid').innerHTML = data.counters.map(c => `
+                <div style="background:rgba(255,255,255,0.03); border:1px solid ${c.isBusy ? '#f59e0b' : '#10b981'}; border-radius:12px; padding:14px; text-align:center;">
+                    <div style="font-weight:700; font-size:0.9rem;">${c.name}</div>
+                    <div style="font-size:0.75rem; color:var(--text-secondary); margin-bottom:8px;">${c.specialization}</div>
+                    <div style="font-family:var(--font-mono); font-size:1.4rem; font-weight:800; color:${c.isBusy ? '#38bdf8' : '#10b981'};">
+                        ${c.serving ? c.serving.id : 'IDLE'}
                     </div>
                 </div>
             `).join('');
 
-            // Update Queue Table
-            const tbody = document.getElementById('queueTableBody');
-            document.getElementById('waitingCountBadge').textContent = `${data.waitingCount} Waiting`;
+            // TV Upcoming list
+            document.getElementById('tvWaitBadge').textContent = `${data.waitingCount} Waiting`;
+            document.getElementById('tvUpcomingList').innerHTML = (data.waitingTokens.length === 0) 
+                ? `<div style="text-align:center; padding:30px; color:var(--text-secondary);">No customers in queue.</div>`
+                : data.waitingTokens.slice(0, 8).map((t, idx) => `
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border-bottom:1px solid rgba(255,255,255,0.04);">
+                        <span style="font-weight:700; color:#818cf8; width:30px;">#${idx+1}</span>
+                        <span style="font-family:var(--font-mono); font-weight:700; color:#38bdf8;">${t.id}</span>
+                        <span>${t.name}</span>
+                        <span class="badge badge-${t.priority.toLowerCase()}">${t.priorityLabel}</span>
+                    </div>
+                `).join('');
 
-            if (!data.waitingTokens || data.waitingTokens.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="8" class="empty-state">🎉 Queue is currently empty. All customers have been served!</td></tr>`;
-            } else {
-                tbody.innerHTML = data.waitingTokens.map((t, idx) => `
+            // Teller Desks
+            document.getElementById('tellerDeskList').innerHTML = data.counters.map(c => `
+                <div class="desk-selector-card ${c.id === selectedTellerDeskId ? 'active' : ''}" onclick="selectTellerDesk(${c.id})">
+                    <div style="display:flex; justify-content:space-between;">
+                        <strong style="font-size:0.95rem;">${c.name}</strong>
+                        <span style="font-size:0.75rem; color:${c.isBusy ? '#f59e0b' : '#10b981'}; font-weight:700;">${c.isBusy ? 'BUSY' : 'READY'}</span>
+                    </div>
+                    <div style="font-size:0.75rem; color:var(--text-secondary); margin-top:4px;">${c.specialization}</div>
+                    <div style="font-size:0.75rem; color:var(--text-secondary); margin-top:6px;">CSAT: ⭐ ${c.avgCsat} | Served: ${c.servedCount}</div>
+                </div>
+            `).join('');
+
+            // Teller Selected Desk Info
+            const curDesk = data.counters.find(c => c.id === selectedTellerDeskId) || data.counters[0];
+            if (curDesk) {
+                document.getElementById('tellerDeskTitle').textContent = curDesk.name;
+                document.getElementById('tellerDeskSpec').textContent = `Specialization: ${curDesk.specialization}`;
+                document.getElementById('tellerDeskStatusBadge').textContent = curDesk.isBusy ? 'BUSY' : 'READY';
+                document.getElementById('tellerDeskStatusBadge').style.background = curDesk.isBusy ? '#f59e0b' : '#10b981';
+
+                if (curDesk.serving) {
+                    document.getElementById('tellerServingToken').textContent = curDesk.serving.id;
+                    document.getElementById('tellerServingName').textContent = curDesk.serving.name;
+                    document.getElementById('tellerServingService').textContent = curDesk.serving.service;
+                } else {
+                    document.getElementById('tellerServingToken').textContent = '--';
+                    document.getElementById('tellerServingName').textContent = 'No active customer';
+                    document.getElementById('tellerServingService').textContent = 'Click [Call Next] to pull from queue';
+                }
+            }
+
+            // Analytics Panel
+            document.getElementById('statWaiting').textContent = data.waitingCount;
+            document.getElementById('statBreaches').textContent = data.slaBreachedCount;
+            document.getElementById('statDesks').textContent = data.activeCounters;
+
+            document.getElementById('analyticsTableBody').innerHTML = (data.waitingTokens.length === 0)
+                ? `<tr><td colspan="9" style="text-align:center; padding:24px; color:var(--text-secondary);">Queue is completely clear.</td></tr>`
+                : data.waitingTokens.map((t, idx) => `
                     <tr>
-                        <td style="font-weight:700; color: #818cf8;">#${idx + 1}</td>
-                        <td class="token-cell">${t.id}</td>
-                        <td style="font-weight:600;">${t.name}</td>
+                        <td style="font-weight:700; color:#818cf8;">#${idx+1}</td>
+                        <td style="font-family:var(--font-mono); font-weight:700; color:#38bdf8;">${t.id}</td>
+                        <td>${t.name}</td>
+                        <td><span class="badge badge-${t.priority.toLowerCase()}">${t.priorityLabel}</span></td>
+                        <td>${t.elapsedMinutes} mins</td>
+                        <td style="font-weight:700; color:#a855f7;">${t.effectiveScore}</td>
                         <td>
-                            <span class="badge badge-${t.priority.toLowerCase()}">${t.priorityLabel}</span>
+                            ${t.isSlaBreached ? '<span class="badge badge-breach">⚠️ SLA Breach</span>' : '<span style="color:#10b981; font-size:0.75rem;">✓ In SLA</span>'}
                         </td>
                         <td>${t.service}</td>
-                        <td style="color:var(--text-muted);">${t.time}</td>
-                        <td>~${t.estMinutes} mins</td>
                         <td>
-                            <button class="btn" style="padding:4px 8px; font-size:0.75rem; color:#ef4444;" 
-                                    onclick="cancelToken('${t.id}')">Cancel</button>
+                            <button class="btn" style="padding:3px 8px; font-size:0.7rem; color:#ef4444;" onclick="cancelToken('${t.id}')">Cancel</button>
                         </td>
                     </tr>
                 `).join('');
-            }
         }
 
-        async function handleFormSubmit(e) {
-            e.preventDefault();
-            const name = document.getElementById('custName').value;
-            const priority = document.getElementById('prioritySelect').value;
-            const tier = document.getElementById('vipTier').value;
-            const age = document.getElementById('seniorAge').value;
-            const service = document.getElementById('serviceSelect').value;
+        function selectTellerDesk(id) {
+            selectedTellerDeskId = id;
+            if (latestData) renderAll(latestData);
+        }
 
-            const body = new URLSearchParams({ name, priority, tier, age, service });
+        async function handleKioskSubmit(e) {
+            e.preventDefault();
+            const name = document.getElementById('kioskName').value;
+            const age = document.getElementById('kioskAge').value;
+            const service = document.getElementById('kioskService').value;
+
+            const body = new URLSearchParams({ name, priority: selectedCategory, age, service });
             const res = await fetch('/api/issue', { method: 'POST', body });
             const data = await res.json();
 
             if (data.success) {
-                showToast("Token Issued!", `${data.tokenId} for ${data.customerName} (~${data.estWait} mins wait)`);
-                document.getElementById('custName').value = '';
+                document.getElementById('passTokenId').textContent = data.tokenId;
+                document.getElementById('passCustomerName').textContent = data.customerName;
+                document.getElementById('passService').textContent = data.service;
+                document.getElementById('passPriority').textContent = selectedCategory + " Priority";
+                document.getElementById('passWait').textContent = `~${data.estWait} mins`;
+
+                showToast("Token Issued!", `${data.tokenId} printed for ${data.customerName}`);
+                document.getElementById('kioskName').value = '';
                 fetchStatus();
             }
         }
 
-        async function serveNextManual(counterId) {
-            const body = new URLSearchParams({ counterId });
+        async function tellerCallNext() {
+            const body = new URLSearchParams({ counterId: selectedTellerDeskId });
             const res = await fetch('/api/serve', { method: 'POST', body });
             const data = await res.json();
 
             if (data.success) {
-                showToast("Now Calling!", `Token ${data.tokenId} at ${data.counterName}`);
+                showToast("Now Calling!", `${data.tokenId} at ${data.counterName}`);
                 fetchStatus();
             } else {
                 alert(data.error);
             }
+        }
+
+        function openCsatModal() {
+            document.getElementById('csatModal').style.display = 'flex';
+        }
+
+        function closeCsatModal() {
+            document.getElementById('csatModal').style.display = 'none';
+        }
+
+        async function submitCsat(rating) {
+            const curDesk = latestData?.counters?.find(c => c.id === selectedTellerDeskId);
+            const tokenId = curDesk?.serving?.id || '';
+            const body = new URLSearchParams({ tokenId, rating, comments: `Rated ${rating} stars` });
+            await fetch('/api/feedback', { method: 'POST', body });
+            closeCsatModal();
+            showToast("Feedback Saved", `Customer rated service ${rating} stars!`);
+            fetchStatus();
+        }
+
+        async function applyAgingTick(minutes) {
+            const body = new URLSearchParams({ minutes });
+            await fetch('/api/aging/tick', { method: 'POST', body });
+            showToast("Aging Tick Applied", `Increased wait time by +${minutes} mins to simulate dynamic starvation prevention.`);
+            fetchStatus();
         }
 
         async function cancelToken(tokenId) {
-            if (!confirm(`Are you sure you want to cancel token ${tokenId}?`)) return;
+            if (!confirm(`Cancel token ${tokenId}?`)) return;
             const body = new URLSearchParams({ tokenId });
-            const res = await fetch('/api/cancel', { method: 'POST', body });
-            const data = await res.json();
-            if (data.success) {
-                fetchStatus();
-            } else {
-                alert(data.error);
-            }
+            await fetch('/api/cancel', { method: 'POST', body });
+            fetchStatus();
         }
 
-        async function queryEwt() {
-            const tokenId = document.getElementById('ewtTokenInput').value.trim();
-            if (!tokenId) return;
-            const res = await fetch(`/api/ewt?tokenId=${encodeURIComponent(tokenId)}`);
-            const data = await res.json();
-            const resultDiv = document.getElementById('ewtResult');
-            if (data.success) {
-                resultDiv.innerHTML = `<span style="color:#10b981; font-weight:700;">✅ Token ${data.tokenId}:</span> Estimated Waiting Time is <strong>~${data.ewt} minutes</strong>.`;
-            } else {
-                resultDiv.innerHTML = `<span style="color:#ef4444;">❌ ${data.error}</span>`;
-            }
-        }
-
-        async function populateSampleData() {
+        async function populateDemoData() {
             await fetch('/api/populate', { method: 'POST' });
-            showToast("Demo Loaded", "Populated 5 realistic VIP, Senior, and Regular tokens!");
+            showToast("Demo Loaded", "Loaded 5 realistic test tokens!");
             fetchStatus();
         }
 
         async function toggleSimulation() {
             await fetch('/api/simulation/toggle', { method: 'POST' });
             fetchStatus();
+        }
+
+        function speakAnnouncement(tokenId, deskId) {
+            if ('speechSynthesis' in window) {
+                try {
+                    window.speechSynthesis.cancel();
+                    const text = `Attention please: Token ${tokenId.replace('-', ' ')} please proceed to Counter Desk number ${deskId}`;
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    utterance.rate = 0.95;
+                    utterance.pitch = 1.0;
+                    window.speechSynthesis.speak(utterance);
+                } catch (e) {}
+            }
         }
 
         function showToast(title, body) {
@@ -991,7 +1239,6 @@ public class WebServer {
             setTimeout(() => toast.classList.remove('show'), 3500);
         }
 
-        // Auto-refresh poll every 1.5 seconds for real-time reactivity
         setInterval(fetchStatus, 1500);
         fetchStatus();
     </script>

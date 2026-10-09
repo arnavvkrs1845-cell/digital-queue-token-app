@@ -27,7 +27,7 @@ public class Main {
 
     public static void main(String[] args) {
         queueManager = new QueueManager(DEFAULT_COUNTER_COUNT);
-        counterManager = new CounterManager(queueManager, DEFAULT_COUNTER_COUNT, SIMULATION_SPEED);
+        counterManager = new CounterManager(queueManager, SIMULATION_SPEED);
 
         // Start Web Dashboard on port 8080
         int webPort = 8080;

@@ -2,34 +2,44 @@ package com.queueapp.service;
 
 import com.queueapp.exception.CounterUnavailableException;
 import com.queueapp.exception.QueueEmptyException;
+import com.queueapp.model.CustomerFeedback;
+import com.queueapp.model.DeskSpecialization;
 import com.queueapp.model.Token;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Represents a physical or virtual Service Desk / Counter.
- * Implements Runnable for multi-threaded autonomous customer servicing.
+ * Represents a specialized Service Counter desk with skill-based routing,
+ * live CSAT tracking, and autonomous execution.
  */
 public class ServiceCounter implements Runnable {
     private final int counterId;
     private final String counterName;
+    private final DeskSpecialization specialization;
     private final QueueManager queueManager;
     private final AtomicBoolean isRunning;
     private final AtomicBoolean isBusy;
     private final AtomicInteger servedCount;
-    private final int speedMultiplier; // For simulation scaling
+    private final AtomicInteger totalHandlingMinutes;
+    private final AtomicInteger csatScoreSum;
+    private final AtomicInteger csatCount;
+    private final int speedMultiplier;
 
     private volatile Token currentServingToken;
 
-    public ServiceCounter(int counterId, String counterName, QueueManager queueManager, int speedMultiplier) {
+    public ServiceCounter(int counterId, String counterName, DeskSpecialization specialization, QueueManager queueManager, int speedMultiplier) {
         this.counterId = counterId;
         this.counterName = counterName;
+        this.specialization = specialization;
         this.queueManager = queueManager;
         this.speedMultiplier = Math.max(1, speedMultiplier);
         this.isRunning = new AtomicBoolean(false);
         this.isBusy = new AtomicBoolean(false);
         this.servedCount = new AtomicInteger(0);
+        this.totalHandlingMinutes = new AtomicInteger(0);
+        this.csatScoreSum = new AtomicInteger(0);
+        this.csatCount = new AtomicInteger(0);
     }
 
     public int getCounterId() {
@@ -38,6 +48,10 @@ public class ServiceCounter implements Runnable {
 
     public String getCounterName() {
         return counterName;
+    }
+
+    public DeskSpecialization getSpecialization() {
+        return specialization;
     }
 
     public boolean isBusy() {
@@ -56,31 +70,52 @@ public class ServiceCounter implements Runnable {
         return currentServingToken;
     }
 
+    public double getAverageHandlingTimeMinutes() {
+        int count = servedCount.get();
+        if (count == 0) return 0.0;
+        return (double) totalHandlingMinutes.get() / count;
+    }
+
+    public double getAverageCsat() {
+        int count = csatCount.get();
+        if (count == 0) return 5.0; // Default baseline
+        return (double) csatScoreSum.get() / count;
+    }
+
+    public void recordFeedback(CustomerFeedback feedback) {
+        if (feedback != null) {
+            csatScoreSum.addAndGet(feedback.getRatingStars());
+            csatCount.incrementAndGet();
+        }
+    }
+
     public void stopWorker() {
         isRunning.set(false);
     }
 
-    /**
-     * Synchronous manual serve action for CLI counter invocation.
-     */
     public Token serveNextManual() throws QueueEmptyException, CounterUnavailableException {
         if (isBusy.get()) {
             throw new CounterUnavailableException(counterId, "Counter is currently busy serving token " 
                     + (currentServingToken != null ? currentServingToken.getFormattedTokenId() : ""));
         }
 
-        Token token = queueManager.serveNext(counterId);
+        Token token = queueManager.serveNextForCounter(this);
         this.currentServingToken = token;
         this.isBusy.set(true);
 
-        // Run async completion in background thread to free up CLI prompt
         Thread serviceThread = new Thread(() -> {
             try {
-                // Simulated processing time in seconds (1 min = 1 sec in simulation)
                 int sleepTimeMs = (token.getEstimatedServiceMinutes() * 1000) / speedMultiplier;
                 Thread.sleep(Math.max(500, sleepTimeMs));
                 token.markCompleted();
                 servedCount.incrementAndGet();
+                totalHandlingMinutes.addAndGet(token.getEstimatedServiceMinutes());
+                // Auto-generate realistic baseline CSAT if not manually submitted
+                if (token.getFeedback() == null) {
+                    int stars = token.isSlaBreached() ? 3 : (Math.random() > 0.3 ? 5 : 4);
+                    token.setFeedback(new CustomerFeedback(stars, "Auto-recorded service rating"));
+                    recordFeedback(token.getFeedback());
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } finally {
@@ -94,19 +129,16 @@ public class ServiceCounter implements Runnable {
         return token;
     }
 
-    /**
-     * Continuous background worker loop (Autonomous multi-threading).
-     */
     @Override
     public void run() {
         isRunning.set(true);
-        System.out.printf("[%s] Desk opened and ready for service.%n", counterName);
+        System.out.printf("[%s - %s] Desk opened and ready.%n", counterName, specialization.getDisplayName());
 
         while (isRunning.get() && !Thread.currentThread().isInterrupted()) {
             try {
                 if (queueManager.hasWaitingTokens()) {
                     isBusy.set(true);
-                    Token token = queueManager.serveNext(counterId);
+                    Token token = queueManager.serveNextForCounter(this);
                     currentServingToken = token;
 
                     System.out.printf("🔔 [%s] Now Calling: %s (%s) for %s [Est: %d mins]%n",
@@ -115,24 +147,27 @@ public class ServiceCounter implements Runnable {
                             token.getServiceType().getServiceName(),
                             token.getEstimatedServiceMinutes());
 
-                    // Simulate processing time
                     int sleepTimeMs = (token.getEstimatedServiceMinutes() * 1000) / speedMultiplier;
                     Thread.sleep(Math.max(800, sleepTimeMs));
 
                     token.markCompleted();
                     servedCount.incrementAndGet();
+                    totalHandlingMinutes.addAndGet(token.getEstimatedServiceMinutes());
 
-                    System.out.printf("✅ [%s] Completed Service for: %s%n",
-                            counterName, token.getFormattedTokenId());
+                    // CSAT evaluation
+                    int stars = token.isSlaBreached() ? 3 : (Math.random() > 0.25 ? 5 : 4);
+                    token.setFeedback(new CustomerFeedback(stars, "Automated customer survey"));
+                    recordFeedback(token.getFeedback());
+
+                    System.out.printf("✅ [%s] Completed Service for: %s (CSAT: %d★)%n",
+                            counterName, token.getFormattedTokenId(), stars);
 
                     currentServingToken = null;
                     isBusy.set(false);
                 } else {
-                    // Idle wait when queue is empty
                     Thread.sleep(500);
                 }
             } catch (QueueEmptyException e) {
-                // Expected when queue empties
                 try {
                     Thread.sleep(500);
                 } catch (InterruptedException ie) {
