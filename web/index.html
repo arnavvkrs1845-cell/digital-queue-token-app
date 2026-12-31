@@ -1,0 +1,2235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Priority Token Queue | OmniQueue Pro</title>
+    <!-- Google Fonts: Editorial Serif + Oswald & Plus Jakarta Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,700;1,6..72,500&family=Oswald:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            /* Exact Color Palette from User Screenshot & Ten Pound Feather */
+            --paper: #FAF5E8;
+            --paper-alt: #F3ECE0;
+            --paper-dark: #ECE3D2;
+            --ink: #0D473E;
+            --ink-deep: #072F29;
+            --ink-muted: #4B6B63;
+            --ink-faint: rgba(13, 71, 62, 0.12);
+            --amber: #EA8C00;
+            --amber-hover: #D77F00;
+            --amber-light: rgba(234, 140, 0, 0.15);
+            --red-stripe: #D92D20;
+            --green-stripe: #0D7A68;
+            --card-bg: #FFFFFF;
+            --card-border: rgba(13, 71, 62, 0.08);
+            --card-shadow: 0 10px 28px rgba(13, 71, 62, 0.05), 0 2px 6px rgba(0, 0, 0, 0.02);
+            --font-serif: 'Newsreader', 'Cormorant Garamond', Georgia, serif;
+            --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+            --font-caps: 'Oswald', sans-serif;
+            --font-mono: 'JetBrains Mono', monospace;
+            --gutter: clamp(16px, 4vw, 44px);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            background-color: var(--paper);
+            color: var(--ink);
+            font-family: var(--font-sans);
+            overflow-x: hidden;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* Architectural Outer Framing (Ten Pound Feather Signature Feature) */
+        .frame {
+            position: fixed;
+            inset: 10px;
+            border: 1px solid rgba(13, 71, 62, 0.18);
+            pointer-events: none;
+            z-index: 50;
+            border-radius: 4px;
+        }
+
+        .frame:after {
+            content: "";
+            position: absolute;
+            inset: 3px;
+            border: 1px solid rgba(13, 71, 62, 0.10);
+            background: 
+                repeating-linear-gradient(90deg, rgba(13, 71, 62, 0.25) 0 1px, transparent 1px 40px) left top/100% 5px no-repeat,
+                repeating-linear-gradient(90deg, rgba(13, 71, 62, 0.25) 0 1px, transparent 1px 40px) left bottom/100% 5px no-repeat,
+                repeating-linear-gradient(180deg, rgba(13, 71, 62, 0.25) 0 1px, transparent 1px 40px) left top/5px 100% no-repeat,
+                repeating-linear-gradient(180deg, rgba(13, 71, 62, 0.25) 0 1px, transparent 1px 40px) right top/5px 100% no-repeat;
+        }
+
+        /* Lightweight Background Kinetic Canvas (#gl) */
+        #gl {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 1;
+            opacity: 0.55;
+        }
+
+        /* Top Bar Navigation */
+        .topbar {
+            position: fixed;
+            top: 16px;
+            left: 20px;
+            right: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 60;
+            padding: 6px 14px;
+        }
+
+        .brand-seal {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            text-decoration: none;
+            color: var(--ink);
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .seal-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            border: 1.5px solid var(--ink);
+            display: grid;
+            place-items: center;
+            background: rgba(250, 245, 232, 0.9);
+            font-size: 16px;
+            transition: transform 0.3s ease;
+        }
+
+        .brand-seal:hover .seal-icon {
+            transform: rotate(20deg) scale(1.06);
+        }
+
+        .brand-name {
+            font-family: var(--font-caps);
+            font-size: 1.05rem;
+            letter-spacing: 0.15em;
+            text-transform: uppercase;
+            font-weight: 700;
+            line-height: 1.1;
+        }
+
+        .brand-sub {
+            font-size: 0.72rem;
+            color: var(--ink-muted);
+            letter-spacing: 0.04em;
+        }
+
+        /* Center Mode Switcher */
+        .mode-switcher {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            background: rgba(243, 236, 224, 0.92);
+            padding: 4px 6px;
+            border-radius: 9999px;
+            border: 1px solid rgba(13, 71, 62, 0.16);
+            box-shadow: 0 2px 10px rgba(13, 71, 62, 0.04);
+        }
+
+        .mode-btn {
+            border: none;
+            background: transparent;
+            color: var(--ink-muted);
+            font-family: var(--font-caps);
+            font-size: 0.85rem;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            padding: 8px 18px;
+            border-radius: 9999px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .mode-btn.active {
+            background: var(--ink);
+            color: var(--paper);
+            box-shadow: 0 2px 6px rgba(13, 71, 62, 0.2);
+        }
+
+        .mode-btn:hover:not(.active) {
+            color: var(--ink);
+            background: rgba(13, 71, 62, 0.06);
+        }
+
+        /* Top Right "Arnav" Badge Button (From Screenshot!) */
+        .arnav-badge {
+            background-color: var(--amber);
+            color: #FFFFFF;
+            font-family: var(--font-sans);
+            font-size: 1.02rem;
+            font-weight: 700;
+            padding: 9px 30px;
+            border-radius: 9999px;
+            border: none;
+            cursor: pointer;
+            box-shadow: 0 4px 14px rgba(234, 140, 0, 0.35);
+            transition: transform 0.15s ease, background-color 0.15s ease;
+            position: relative;
+            letter-spacing: -0.01em;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            user-select: none;
+        }
+
+        .arnav-badge:hover {
+            background-color: var(--amber-hover);
+            transform: translateY(-1px);
+        }
+
+        .arnav-badge:active {
+            transform: scale(0.97);
+        }
+
+        /* Dropdown Action Menu from Arnav Button */
+        .arnav-menu {
+            position: absolute;
+            top: calc(100% + 10px);
+            right: 0;
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 14px;
+            padding: 8px;
+            box-shadow: 0 14px 32px rgba(13, 71, 62, 0.12);
+            display: none;
+            flex-direction: column;
+            width: 250px;
+            z-index: 100;
+        }
+
+        .arnav-menu.open {
+            display: flex;
+        }
+
+        .arnav-menu-item {
+            padding: 10px 14px;
+            border: none;
+            background: transparent;
+            color: var(--ink);
+            text-align: left;
+            font-size: 0.86rem;
+            font-weight: 600;
+            border-radius: 8px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transition: background 0.15s;
+        }
+
+        .arnav-menu-item:hover {
+            background: var(--paper-alt);
+        }
+
+        /* MAIN CONTAINER */
+        .main-stage {
+            position: relative;
+            z-index: 10;
+            width: 100%;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 80px var(--gutter) 70px;
+        }
+
+        /* SLIDE PRESENTATION DECK WRAPPER */
+        #deck-view {
+            width: 100%;
+            max-width: 1200px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            position: relative;
+        }
+
+        .slide {
+            display: none;
+            width: 100%;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        .slide.active {
+            display: flex;
+            animation: slideFadeIn 0.25s ease-out;
+        }
+
+        @keyframes slideFadeIn {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Slide Titles (Exact Styling from Screenshot) */
+        .slide-header {
+            margin-bottom: 34px;
+            position: relative;
+        }
+
+        .slide-title {
+            font-family: var(--font-serif);
+            font-size: clamp(2.4rem, 1.8rem + 2.2vw, 4.2rem);
+            font-weight: 700;
+            color: var(--ink);
+            line-height: 1.1;
+            letter-spacing: -0.015em;
+        }
+
+        /* Amber Horizontal Underline Bar from Screenshot */
+        .amber-bar {
+            width: 160px;
+            height: 7px;
+            background-color: var(--amber);
+            border-radius: 3.5px;
+            margin-top: 20px;
+        }
+
+        /* The 2-Card Grid (Exact Layout from Screenshot) */
+        .cards-dual-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 32px;
+            margin-top: 10px;
+            width: 100%;
+        }
+
+        @media (max-width: 860px) {
+            .cards-dual-grid {
+                grid-template-columns: 1fr;
+                gap: 20px;
+            }
+        }
+
+        /* Slide Card Base (Exact replica of Screenshot) */
+        .deck-card {
+            background-color: var(--card-bg);
+            border-radius: 16px;
+            padding: 36px 36px 40px 40px;
+            box-shadow: var(--card-shadow);
+            border: 1px solid var(--card-border);
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .deck-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 16px 36px rgba(13, 71, 62, 0.08);
+        }
+
+        /* Left Accent Stripe from Screenshot */
+        .deck-card::before {
+            content: "";
+            position: absolute;
+            left: 0;
+            top: 26px;
+            bottom: 26px;
+            width: 6px;
+            border-radius: 0 4px 4px 0;
+        }
+
+        .deck-card.stripe-red::before {
+            background-color: var(--red-stripe);
+        }
+
+        .deck-card.stripe-green::before {
+            background-color: var(--green-stripe);
+        }
+
+        .deck-card.stripe-amber::before {
+            background-color: var(--amber);
+        }
+
+        .deck-card.stripe-blue::before {
+            background-color: #2563EB;
+        }
+
+        /* Card Header Title */
+        .deck-card-title {
+            font-family: var(--font-serif);
+            font-size: 1.85rem;
+            font-weight: 700;
+            color: var(--ink);
+            margin-bottom: 24px;
+            letter-spacing: -0.01em;
+        }
+
+        /* Card Bullets (Exact Typography & Spacing from Screenshot) */
+        .deck-card-list {
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+
+        .deck-card-list li {
+            font-family: var(--font-sans);
+            font-size: 1.25rem;
+            color: var(--ink);
+            line-height: 1.45;
+            display: flex;
+            align-items: baseline;
+            gap: 16px;
+            font-weight: 450;
+        }
+
+        .deck-card-list li::before {
+            content: "•";
+            font-size: 1.6rem;
+            color: var(--ink);
+            line-height: 1;
+        }
+
+        /* Multi-card 3-grid */
+        .cards-tri-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 22px;
+            margin-top: 10px;
+        }
+
+        @media (max-width: 900px) {
+            .cards-tri-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .code-pill {
+            display: inline-block;
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            background: rgba(13, 71, 62, 0.08);
+            padding: 3px 8px;
+            border-radius: 6px;
+            color: var(--ink-deep);
+            font-weight: 600;
+        }
+
+        /* Formula Display & Interactive Calculator Box */
+        .formula-highlight-card {
+            background: #FFFFFF;
+            border: 2px solid var(--amber);
+            border-radius: 16px;
+            padding: 24px 28px;
+            margin: 18px 0;
+            box-shadow: 0 8px 24px rgba(234, 140, 0, 0.12);
+        }
+
+        .formula-math-banner {
+            font-family: var(--font-mono);
+            font-size: clamp(1.1rem, 1rem + 0.8vw, 1.45rem);
+            font-weight: 700;
+            color: var(--ink);
+            text-align: center;
+            background: var(--paper);
+            padding: 16px 20px;
+            border-radius: 12px;
+            border: 1px dashed rgba(234, 140, 0, 0.4);
+            margin-bottom: 18px;
+        }
+
+        /* BOTTOM FOOTER BAR (From Screenshot: "Priority Token Queue | 2 / 12") */
+        .deck-footer {
+            position: fixed;
+            bottom: 20px;
+            left: 28px;
+            right: 28px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 60;
+            pointer-events: none;
+        }
+
+        .deck-footer-status {
+            font-family: var(--font-sans);
+            font-size: 0.95rem;
+            color: #6B7280;
+            font-weight: 500;
+            letter-spacing: -0.01em;
+            pointer-events: auto;
+        }
+
+        .deck-nav-controls {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            pointer-events: auto;
+        }
+
+        .slide-arrow-btn {
+            background: var(--card-bg);
+            border: 1px solid rgba(13, 71, 62, 0.2);
+            color: var(--ink);
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: grid;
+            place-items: center;
+            cursor: pointer;
+            font-size: 1.25rem;
+            box-shadow: 0 2px 8px rgba(13, 71, 62, 0.06);
+            transition: background 0.15s, color 0.15s, transform 0.15s;
+        }
+
+        .slide-arrow-btn:hover {
+            background: var(--ink);
+            color: var(--paper);
+            border-color: var(--ink);
+            transform: scale(1.05);
+        }
+
+        .slide-arrow-btn:active {
+            transform: scale(0.95);
+        }
+
+        .slide-dots-container {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+            background: rgba(250, 245, 232, 0.95);
+            padding: 6px 12px;
+            border-radius: 9999px;
+            border: 1px solid rgba(13, 71, 62, 0.16);
+        }
+
+        .slide-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: rgba(13, 71, 62, 0.22);
+            cursor: pointer;
+            transition: width 0.2s, background 0.2s;
+        }
+
+        .slide-dot.active {
+            width: 22px;
+            border-radius: 4px;
+            background: var(--amber);
+        }
+
+        /* VINTAGE WOODCUT GRAMOPHONE / SOUND MACHINE (.snd) */
+        .snd-machine {
+            position: fixed;
+            left: 24px;
+            bottom: 64px;
+            width: 60px;
+            height: 60px;
+            padding: 0;
+            display: grid;
+            place-items: center;
+            background: none;
+            border: none;
+            cursor: pointer;
+            z-index: 70;
+            color: var(--ink);
+            opacity: 0.88;
+            transition: transform 0.2s, opacity 0.2s;
+        }
+
+        .snd-machine:hover {
+            opacity: 1;
+            transform: scale(1.08);
+        }
+
+        .snd-machine svg {
+            width: 100%;
+            height: 100%;
+        }
+
+        .snd-machine .disc {
+            transform-origin: 160px 258px;
+        }
+
+        .snd-machine.playing .disc {
+            animation: spinDisc 2s linear infinite;
+        }
+
+        @keyframes spinDisc { to { transform: rotate(360deg); } }
+
+        /* BUTTONS & FORM INPUTS */
+        .btn-craft {
+            background: var(--ink);
+            color: var(--paper);
+            border: none;
+            padding: 12px 22px;
+            border-radius: 10px;
+            font-family: var(--font-sans);
+            font-weight: 700;
+            font-size: 0.92rem;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            transition: background 0.15s, transform 0.15s, box-shadow 0.15s;
+            user-select: none;
+        }
+
+        .btn-craft:hover {
+            background: var(--ink-deep);
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(13, 71, 62, 0.18);
+        }
+
+        .btn-craft:active {
+            transform: scale(0.97);
+        }
+
+        .btn-amber {
+            background: var(--amber);
+            color: #FFFFFF;
+        }
+
+        .btn-amber:hover {
+            background: var(--amber-hover);
+            box-shadow: 0 4px 14px rgba(234, 140, 0, 0.35);
+        }
+
+        .btn-outline {
+            background: transparent;
+            border: 1px solid rgba(13, 71, 62, 0.25);
+            color: var(--ink);
+        }
+
+        .btn-outline:hover {
+            background: rgba(13, 71, 62, 0.06);
+        }
+
+        /* Boarding Pass Ticket Receipt (Paper Parchment Style) */
+        .craft-ticket {
+            background: #FFFFFF;
+            border: 1px solid rgba(13, 71, 62, 0.18);
+            border-radius: 16px;
+            padding: 26px;
+            box-shadow: 0 12px 32px rgba(13, 71, 62, 0.08);
+            position: relative;
+            border-top: 8px solid var(--ink);
+        }
+
+        .ticket-token-huge {
+            font-family: var(--font-mono);
+            font-size: 2.8rem;
+            font-weight: 800;
+            color: var(--ink);
+            text-align: center;
+            margin: 12px 0;
+            letter-spacing: 0.04em;
+        }
+
+        /* Public TV Board Display */
+        .tv-hero-call {
+            background: linear-gradient(135deg, #0D473E, #072F29);
+            color: var(--paper);
+            border-radius: 18px;
+            padding: 34px;
+            text-align: center;
+            box-shadow: 0 16px 40px rgba(13, 71, 62, 0.22);
+            margin-bottom: 24px;
+        }
+
+        .tv-hero-token {
+            font-family: var(--font-mono);
+            font-size: 4.5rem;
+            font-weight: 800;
+            color: #FBBF24;
+            letter-spacing: 0.08em;
+            margin: 10px 0;
+            text-shadow: 0 4px 18px rgba(251, 191, 36, 0.35);
+        }
+
+        /* Badges */
+        .badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 9999px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+        }
+
+        .badge-vip { background: #FEF3C7; color: #B45309; border: 1px solid #FCD34D; }
+        .badge-senior { background: #E0F2FE; color: #0369A1; border: 1px solid #BAE6FD; }
+        .badge-regular { background: #F3F4F6; color: #374151; border: 1px solid #E5E7EB; }
+        .badge-breach { background: #FEE2E2; color: #DC2626; border: 1px solid #FCA5A5; }
+
+        /* Tables */
+        .craft-table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+        }
+
+        .craft-table th {
+            font-family: var(--font-caps);
+            font-size: 0.85rem;
+            letter-spacing: 0.1em;
+            color: var(--ink-muted);
+            text-transform: uppercase;
+            padding: 12px 14px;
+            border-bottom: 2px solid rgba(13, 71, 62, 0.15);
+        }
+
+        .craft-table td {
+            padding: 14px;
+            font-size: 0.92rem;
+            border-bottom: 1px solid rgba(13, 71, 62, 0.07);
+            color: var(--ink);
+        }
+
+        .craft-table tr:hover td {
+            background: rgba(234, 140, 0, 0.03);
+        }
+
+        /* Toast Notification */
+        .toast {
+            position: fixed;
+            bottom: 26px;
+            right: 28px;
+            background: var(--ink);
+            color: var(--paper);
+            padding: 14px 22px;
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(13, 71, 62, 0.28);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            transform: translateY(160%);
+            transition: transform 0.25s ease-out;
+            z-index: 1000;
+            border: 1px solid rgba(250, 245, 232, 0.2);
+            pointer-events: none;
+        }
+
+        .toast.show {
+            transform: translateY(0);
+        }
+
+        /* Typewriter caret animation */
+        .caret {
+            display: inline-block;
+            width: 3px;
+            height: 1.1em;
+            background: var(--amber);
+            margin-left: 4px;
+            vertical-align: -0.15em;
+            animation: blinkCaret 1s steps(1) infinite;
+        }
+
+        @keyframes blinkCaret { 50% { opacity: 0; } }
+
+        /* Category Selector Grid */
+        .kiosk-cat-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 14px;
+            margin: 16px 0;
+        }
+
+        .kiosk-cat-box {
+            background: var(--paper);
+            border: 2px solid rgba(13, 71, 62, 0.15);
+            border-radius: 12px;
+            padding: 14px;
+            text-align: center;
+            cursor: pointer;
+            transition: border-color 0.15s, background-color 0.15s;
+        }
+
+        .kiosk-cat-box.active {
+            border-color: var(--amber);
+            background: rgba(234, 140, 0, 0.08);
+        }
+
+        /* OPERATIONAL TERMINALS HUB (Mode B) */
+        #terminals-view {
+            display: none;
+            width: 100%;
+            max-width: 1280px;
+        }
+
+        #terminals-view.active {
+            display: block;
+            animation: slideFadeIn 0.25s ease-out;
+        }
+
+        .terminals-nav {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 22px;
+            border-bottom: 1px solid rgba(13, 71, 62, 0.15);
+            padding-bottom: 12px;
+        }
+
+        .t-tab-btn {
+            background: transparent;
+            border: 1px solid rgba(13, 71, 62, 0.18);
+            color: var(--ink-muted);
+            font-family: var(--font-caps);
+            font-size: 0.9rem;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            padding: 9px 20px;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.15s;
+            font-weight: 600;
+        }
+
+        .t-tab-btn.active {
+            background: var(--ink);
+            color: var(--paper);
+            border-color: var(--ink);
+        }
+
+        .terminal-panel {
+            display: none;
+        }
+
+        .terminal-panel.active {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Outer Architectural Framing (Ten Pound Feather Style) -->
+    <div class="frame" aria-hidden="true"></div>
+
+    <!-- Background Canvas for Kinetic Particles -->
+    <canvas id="gl" aria-hidden="true"></canvas>
+
+    <!-- TOP BAR NAVIGATION -->
+    <header class="topbar">
+        <div class="brand-seal" onclick="jumpToSlide(1)">
+            <div class="seal-icon">🪶</div>
+            <div>
+                <div class="brand-name">OmniQueue Pro</div>
+                <div class="brand-sub">Smart Priority Token Architecture</div>
+            </div>
+        </div>
+
+        <!-- Center Mode Switcher -->
+        <div class="mode-switcher">
+            <button class="mode-btn active" id="btnModeDeck" onclick="setMode('deck')">
+                📖 Presentation Deck
+            </button>
+            <button class="mode-btn" id="btnModeTerminals" onclick="setMode('terminals')">
+                ⚡ Operational Terminals
+            </button>
+        </div>
+
+        <!-- Top Right "Arnav" Badge Button (From Screenshot!) -->
+        <div style="position: relative;">
+            <button class="arnav-badge" id="arnavBadgeBtn" onclick="toggleArnavMenu(event)">
+                <span>Arnav</span>
+                <span style="font-size: 0.75rem;">▼</span>
+            </button>
+            <div class="arnav-menu" id="arnavMenu">
+                <button class="arnav-menu-item" onclick="jumpToSlide(2)">🎯 Slide 2: Problem & Objective</button>
+                <button class="arnav-menu-item" onclick="jumpToSlide(4)">📐 Slide 4: Formula & Aging Engine</button>
+                <button class="arnav-menu-item" onclick="populateDemoData()">🧪 Seed 5 Test Customers</button>
+                <button class="arnav-menu-item" onclick="toggleSimulation()">🤖 Start / Stop Auto-Simulation</button>
+                <button class="arnav-menu-item" onclick="testVoice()">🔊 Test Voice Synthesizer</button>
+                <button class="arnav-menu-item" onclick="setMode('terminals'); switchTerminalTab('kiosk')">📱 Open Kiosk Terminal</button>
+                <button class="arnav-menu-item" onclick="setMode('terminals'); switchTerminalTab('tv')">📺 Open TV Announcement</button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ========================================================
+         MAIN STAGE: 12-SLIDE PRESENTATION DECK (MODE A)
+         ======================================================== -->
+    <main class="main-stage">
+        <div id="deck-view">
+
+            <!-- SLIDE 1: COVER & SYSTEM IDENTITY -->
+            <section class="slide" id="slide-1">
+                <div style="max-width: 960px;">
+                    <div style="display:inline-block; background:rgba(234,140,0,0.15); border:1px solid rgba(234,140,0,0.4); padding:6px 16px; border-radius:9999px; font-family:var(--font-caps); font-size:0.85rem; letter-spacing:0.12em; text-transform:uppercase; color:#B45309; font-weight:700; margin-bottom:18px;">
+                        Java Concurrency & OOP Platform
+                    </div>
+                    <h1 class="slide-title" style="font-size: clamp(3rem, 2.4rem + 3vw, 5.5rem);">
+                        OmniQueue Pro<span class="caret"></span>
+                    </h1>
+                    <div class="amber-bar" style="width: 200px;"></div>
+                    <p style="font-family:var(--font-serif); font-size:clamp(1.3rem, 1.1rem + 1vw, 2rem); color:var(--ink-muted); font-style:italic; margin:22px 0 32px; line-height:1.4;">
+                        Enterprise Digital Queue & Priority Token Architecture featuring Dynamic SLA Aging, Skill-Based Routing, and Live Voice Announcements.
+                    </p>
+
+                    <div style="display: flex; gap: 14px; flex-wrap: wrap;">
+                        <button class="btn-craft btn-amber" style="padding: 16px 34px; font-size: 1.05rem;" onclick="jumpToSlide(2)">
+                            Begin Presentation (Slide 2) →
+                        </button>
+                        <button class="btn-craft btn-outline" style="padding: 16px 26px;" onclick="setMode('terminals')">
+                            ⚡ Open Operational Terminals Hub
+                        </button>
+                        <button class="btn-craft btn-outline" style="padding: 16px 20px;" onclick="populateDemoData()">
+                            🧪 Quick Seed 5 Tokens
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SLIDE 2: PROBLEM AND OBJECTIVE (EXACT REPLICA OF USER SCREENSHOT) -->
+            <section class="slide" id="slide-2">
+                <div class="slide-header">
+                    <h2 class="slide-title">Problem and Objective</h2>
+                    <div class="amber-bar"></div>
+                </div>
+
+                <div class="cards-dual-grid">
+                    <!-- Left Card: The Problem (Red stripe from screenshot) -->
+                    <div class="deck-card stripe-red">
+                        <h3 class="deck-card-title">The Problem</h3>
+                        <ul class="deck-card-list">
+                            <li>Paper tokens cause confusion</li>
+                            <li>Long waiting times</li>
+                            <li>No priority for urgent cases</li>
+                        </ul>
+                    </div>
+
+                    <!-- Right Card: Our Objective (Green stripe from screenshot) -->
+                    <div class="deck-card stripe-green">
+                        <h3 class="deck-card-title">Our Objective</h3>
+                        <ul class="deck-card-list">
+                            <li>Issue digital tokens</li>
+                            <li>Serve customers by priority</li>
+                            <li>Show estimated waiting time</li>
+                        </ul>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SLIDE 3: OOP ARCHITECTURE & CLASS HIERARCHY -->
+            <section class="slide" id="slide-3">
+                <div class="slide-header">
+                    <h2 class="slide-title">OOP Architecture & Polymorphism</h2>
+                    <div class="amber-bar"></div>
+                </div>
+
+                <div class="cards-tri-grid">
+                    <div class="deck-card stripe-blue">
+                        <h3 class="deck-card-title" style="font-size: 1.45rem;">Inheritance</h3>
+                        <p style="font-size: 0.92rem; color: var(--ink-muted); margin-bottom: 14px;">
+                            Polymorphic <span class="code-pill">Customer</span> base class extended by specialized tiers:
+                        </p>
+                        <ul class="deck-card-list" style="gap: 12px;">
+                            <li style="font-size: 0.98rem;"><strong style="color:#B45309;">VIPCustomer</strong>: Priority multiplier & fast-track.</li>
+                            <li style="font-size: 0.98rem;"><strong style="color:#0369A1;">SeniorCustomer</strong>: Age validation (60+) & assisted desk.</li>
+                            <li style="font-size: 0.98rem;"><strong>RegularCustomer</strong>: Standard service flow.</li>
+                        </ul>
+                    </div>
+
+                    <div class="deck-card stripe-amber">
+                        <h3 class="deck-card-title" style="font-size: 1.45rem;">Encapsulation</h3>
+                        <p style="font-size: 0.92rem; color: var(--ink-muted); margin-bottom: 14px;">
+                            Defensive validation and encapsulated token metrics:
+                        </p>
+                        <ul class="deck-card-list" style="gap: 12px;">
+                            <li style="font-size: 0.98rem;">Defensive bounds on age and CSAT ratings (1–5).</li>
+                            <li style="font-size: 0.98rem;">Immutable issue timestamps using <span class="code-pill">LocalDateTime</span>.</li>
+                            <li style="font-size: 0.98rem;">Thread-safe sequence generator via <span class="code-pill">AtomicInteger</span>.</li>
+                        </ul>
+                    </div>
+
+                    <div class="deck-card stripe-green">
+                        <h3 class="deck-card-title" style="font-size: 1.45rem;">Abstraction</h3>
+                        <p style="font-size: 0.92rem; color: var(--ink-muted); margin-bottom: 14px;">
+                            Decoupled contract interfaces:
+                        </p>
+                        <ul class="deck-card-list" style="gap: 12px;">
+                            <li style="font-size: 0.98rem;"><span class="code-pill">IQueueManager</span> interface defines queue behaviors.</li>
+                            <li style="font-size: 0.98rem;">Separates backing queue data structure from counter workers.</li>
+                            <li style="font-size: 0.98rem;">Clean contract for token issuance and wait-time calculation.</li>
+                        </ul>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SLIDE 4: ESTIMATED WAIT TIME FORMULA & AGING ENGINE -->
+            <section class="slide" id="slide-4">
+                <div class="slide-header">
+                    <h2 class="slide-title">Estimated Wait Time Formula & Aging</h2>
+                    <div class="amber-bar"></div>
+                </div>
+
+                <!-- Prominently Features the User's Formula -->
+                <div class="formula-highlight-card">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                        <span style="font-family:var(--font-caps); font-size:0.9rem; letter-spacing:0.12em; text-transform:uppercase; color:var(--amber); font-weight:700;">
+                            📐 CORE QUEUE FORMULA
+                        </span>
+                        <span class="code-pill" id="liveFormulaStats">Live Queue: 0 tokens | 3 counters</span>
+                    </div>
+
+                    <div class="formula-math-banner">
+                        Estimated Wait Time = (Total Tokens × Avg Wait Time) / Total Counters
+                    </div>
+
+                    <!-- Interactive Live Formula Calculator -->
+                    <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 18px; margin-top: 14px;">
+                        <div>
+                            <label style="display:block; font-size:0.8rem; font-weight:700; color:var(--ink-muted); margin-bottom:6px;">
+                                Total Tokens: <strong id="calcTokensVal" style="color:var(--ink);">6</strong>
+                            </label>
+                            <input type="range" id="calcTokensSlider" min="1" max="25" value="6" style="width:100%; accent-color:var(--amber);" oninput="updateFormulaCalc()">
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:0.8rem; font-weight:700; color:var(--ink-muted); margin-bottom:6px;">
+                                Avg Wait Time: <strong id="calcAvgVal" style="color:var(--ink);">5.0 mins</strong>
+                            </label>
+                            <input type="range" id="calcAvgSlider" min="1" max="15" step="0.5" value="5.0" style="width:100%; accent-color:var(--amber);" oninput="updateFormulaCalc()">
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:0.8rem; font-weight:700; color:var(--ink-muted); margin-bottom:6px;">
+                                Total Counters: <strong id="calcCountersVal" style="color:var(--ink);">3</strong>
+                            </label>
+                            <input type="range" id="calcCountersSlider" min="1" max="6" value="3" style="width:100%; accent-color:var(--amber);" oninput="updateFormulaCalc()">
+                        </div>
+                    </div>
+
+                    <div style="text-align:center; margin-top:16px; font-size:1.15rem; font-weight:700; color:var(--ink);">
+                        Calculated Result: <span style="color:var(--amber); font-family:var(--font-mono); font-size:1.4rem;" id="calcResultDisplay">10 mins</span>
+                        <div style="font-size:0.85rem; font-weight:500; color:var(--ink-muted); margin-top:6px;" id="calcBreakdown">( 6 × 5.0 ) / 3 = 10 mins</div>
+                    </div>
+                </div>
+
+                <!-- Anti-Starvation Aging Engine -->
+                <div class="deck-card stripe-amber" style="padding: 22px 28px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                        <div>
+                            <h3 style="font-family:var(--font-serif); font-size:1.4rem; color:var(--ink); margin-bottom:4px;">Anti-Starvation Dynamic Decay</h3>
+                            <p style="font-size:0.88rem; color:var(--ink-muted);">Formula: Effective Score = Base Rank - (Wait Minutes / 6.0)</p>
+                        </div>
+                        <button class="btn-craft btn-amber" onclick="applyAgingTick(5)">
+                            ⏩ Advance +5 Mins Aging Tick
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SLIDE 5: SELF-SERVICE KIOSK INTERACTION -->
+            <section class="slide" id="slide-5">
+                <div class="slide-header">
+                    <h2 class="slide-title">Self-Service Touch Kiosk</h2>
+                    <div class="amber-bar"></div>
+                </div>
+
+                <div class="cards-dual-grid">
+                    <div class="deck-card stripe-green">
+                        <h3 class="deck-card-title">Instant Token Generation</h3>
+                        <div style="display:flex; flex-direction:column; gap: 12px;">
+                            <input type="text" id="deckKioskName" placeholder="Enter Full Name (e.g. Eleanor Vance)" value="Eleanor Vance" style="padding: 12px 14px; border-radius: 8px; border: 1px solid rgba(13, 71, 62, 0.2); font-size: 1rem; background: var(--paper);">
+                            <div style="display:flex; gap: 10px;">
+                                <select id="deckKioskPriority" style="flex: 1; padding: 12px; border-radius: 8px; border: 1px solid rgba(13, 71, 62, 0.2); font-size: 0.95rem; background: var(--paper);">
+                                    <option value="REGULAR">Regular Customer</option>
+                                    <option value="SENIOR">Senior Citizen (60+)</option>
+                                    <option value="VIP" selected>VIP Executive (Platinum)</option>
+                                </select>
+                                <select id="deckKioskService" style="flex: 1; padding: 12px; border-radius: 8px; border: 1px solid rgba(13, 71, 62, 0.2); font-size: 0.95rem; background: var(--paper);">
+                                    <option value="QUICK_CASH">Quick Cash / Deposit</option>
+                                    <option value="LOAN_CONSULTATION" selected>Loan Advisory</option>
+                                    <option value="ACCOUNT_SERVICES">Account Services</option>
+                                </select>
+                            </div>
+                            <button class="btn-craft btn-amber" style="padding: 14px; justify-content: center; font-size:1rem;" onclick="issueTokenFromDeck()">
+                                🖨️ Print Boarding Pass Token
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="craft-ticket" id="deckTicketPass">
+                        <div style="text-align: center; font-family: var(--font-caps); font-size: 0.8rem; letter-spacing: 0.15em; color: var(--amber);">OMNIQUEUE DIGITAL PASS</div>
+                        <div class="ticket-token-huge" id="deckPassTokenId">VIP-101</div>
+                        <div style="text-align:center; font-weight:700; font-size:1.15rem; color:var(--ink);" id="deckPassName">Eleanor Vance</div>
+                        <hr style="border:none; border-top:1px dashed rgba(13, 71, 62, 0.2); margin: 16px 0;">
+                        <div style="display:flex; justify-content:space-between; margin-bottom: 8px; font-size: 0.92rem;">
+                            <span style="color:var(--ink-muted);">Service:</span>
+                            <strong id="deckPassService">Loan Advisory</strong>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom: 8px; font-size: 0.92rem;">
+                            <span style="color:var(--ink-muted);">Priority Level:</span>
+                            <span class="badge badge-vip" id="deckPassBadge">VIP Executive</span>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; font-size: 0.92rem;">
+                            <span style="color:var(--ink-muted);">Formula Wait:</span>
+                            <strong style="color: var(--amber);" id="deckPassWait">~0 mins</strong>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SLIDE 6: SKILL-BASED COUNTER DESKS -->
+            <section class="slide" id="slide-6">
+                <div class="slide-header">
+                    <h2 class="slide-title">Skill-Based Counter Desks</h2>
+                    <div class="amber-bar"></div>
+                </div>
+
+                <div class="cards-tri-grid">
+                    <div class="deck-card stripe-green">
+                        <h3 class="deck-card-title" style="font-size: 1.35rem;">Counter 1: Express</h3>
+                        <p style="font-size: 0.85rem; color: var(--ink-muted); margin-bottom: 12px;">Cash & Deposits (~3 mins)</p>
+                        <div style="background: var(--paper); padding: 14px; border-radius: 8px; text-align: center; margin-bottom: 14px;">
+                            <div style="font-size: 0.75rem; text-transform:uppercase; color:var(--ink-muted);">Serving Token</div>
+                            <div style="font-family:var(--font-mono); font-size: 1.8rem; font-weight:800; color:var(--ink);" id="slideCounter1Token">IDLE</div>
+                        </div>
+                        <button class="btn-craft btn-outline" style="width: 100%; justify-content: center;" onclick="callTokenForCounter(1)">
+                            ⚡ Call Next for Desk 1
+                        </button>
+                    </div>
+
+                    <div class="deck-card stripe-blue">
+                        <h3 class="deck-card-title" style="font-size: 1.35rem;">Counter 2: Assisted</h3>
+                        <p style="font-size: 0.85rem; color: var(--ink-muted); margin-bottom: 12px;">Senior Citizen Desk (~8 mins)</p>
+                        <div style="background: var(--paper); padding: 14px; border-radius: 8px; text-align: center; margin-bottom: 14px;">
+                            <div style="font-size: 0.75rem; text-transform:uppercase; color:var(--ink-muted);">Serving Token</div>
+                            <div style="font-family:var(--font-mono); font-size: 1.8rem; font-weight:800; color:var(--ink);" id="slideCounter2Token">IDLE</div>
+                        </div>
+                        <button class="btn-craft btn-outline" style="width: 100%; justify-content: center;" onclick="callTokenForCounter(2)">
+                            ⚡ Call Next for Desk 2
+                        </button>
+                    </div>
+
+                    <div class="deck-card stripe-amber">
+                        <h3 class="deck-card-title" style="font-size: 1.35rem;">Counter 3: Advisory</h3>
+                        <p style="font-size: 0.85rem; color: var(--ink-muted); margin-bottom: 12px;">Wealth & VIP (~15 mins)</p>
+                        <div style="background: var(--paper); padding: 14px; border-radius: 8px; text-align: center; margin-bottom: 14px;">
+                            <div style="font-size: 0.75rem; text-transform:uppercase; color:var(--ink-muted);">Serving Token</div>
+                            <div style="font-family:var(--font-mono); font-size: 1.8rem; font-weight:800; color:var(--ink);" id="slideCounter3Token">IDLE</div>
+                        </div>
+                        <button class="btn-craft btn-outline" style="width: 100%; justify-content: center;" onclick="callTokenForCounter(3)">
+                            ⚡ Call Next for Desk 3
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SLIDE 7: PUBLIC TV DISPLAY & VOICE SYNTHESIS -->
+            <section class="slide" id="slide-7">
+                <div class="slide-header">
+                    <h2 class="slide-title">Public TV & Voice Synthesis</h2>
+                    <div class="amber-bar"></div>
+                </div>
+
+                <div class="cards-dual-grid">
+                    <div class="tv-hero-call">
+                        <div style="font-family:var(--font-caps); font-size:0.9rem; letter-spacing:0.18em; color:#FCD34D;">
+                            🔔 NOW SERVING AT COUNTER
+                        </div>
+                        <div class="tv-hero-token" id="slideTvHeroToken">--</div>
+                        <div style="font-size: 1.4rem; font-weight: 700;" id="slideTvHeroCustomer">Waiting for Next Call...</div>
+                        <div style="font-size: 1rem; color: #E0F2FE; margin-top: 8px;" id="slideTvHeroCounter">--</div>
+                    </div>
+
+                    <div class="deck-card stripe-green">
+                        <h3 class="deck-card-title">Speech Synthesizer</h3>
+                        <p style="font-size: 0.95rem; color: var(--ink-muted); margin-bottom: 16px;">
+                            Synthesized lobby announcements with airport harmonic bell chimes:
+                        </p>
+                        <ul class="deck-card-list" style="margin-bottom: 20px;">
+                            <li>Dual-harmonic chime oscillator (Ding-Dong!).</li>
+                            <li>Web Speech API voice engine with custom rate & pitch.</li>
+                            <li>Instant visual synchronization across all screens.</li>
+                        </ul>
+                        <button class="btn-craft btn-amber" style="justify-content: center;" onclick="testVoice()">
+                            🔊 Play Sample Call Announcement
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SLIDE 8: CONCURRENT SIMULATION -->
+            <section class="slide" id="slide-8">
+                <div class="slide-header">
+                    <h2 class="slide-title">Real-Time Simulation Engine</h2>
+                    <div class="amber-bar"></div>
+                </div>
+
+                <div class="cards-dual-grid">
+                    <div class="deck-card stripe-amber">
+                        <h3 class="deck-card-title">Concurrency Model</h3>
+                        <p style="font-size: 0.95rem; color: var(--ink-muted); line-height: 1.6; margin-bottom: 16px;">
+                            Multi-threaded queue workers running asynchronously:
+                        </p>
+                        <ul class="deck-card-list">
+                            <li><strong>ReentrantLock</strong> fair locking avoids thread starvation.</li>
+                            <li><strong>ExecutorService</strong> manages independent teller desks.</li>
+                            <li><strong>AtomicBoolean & AtomicInteger</strong> manage counter states.</li>
+                        </ul>
+                    </div>
+
+                    <div class="deck-card stripe-green">
+                        <h3 class="deck-card-title">Simulation Controls</h3>
+                        <div style="display:flex; flex-direction:column; gap: 12px;">
+                            <button class="btn-craft btn-amber" id="slideSimToggleBtn" onclick="toggleSimulation()">
+                                🤖 Start Background Traffic Simulator
+                            </button>
+                            <button class="btn-craft btn-outline" onclick="populateDemoData()">
+                                🧪 Seed 5 Realistic Customers (VIP, Senior, Regular)
+                            </button>
+                            <div style="font-size: 0.85rem; color: var(--ink-muted); margin-top: 4px;">
+                                Current State: <strong id="slideSimStatusText">Simulation Idle</strong>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SLIDE 9: CSAT FEEDBACK & QUALITY ENGINE -->
+            <section class="slide" id="slide-9">
+                <div class="slide-header">
+                    <h2 class="slide-title">CSAT Feedback & Quality Engine</h2>
+                    <div class="amber-bar"></div>
+                </div>
+
+                <div class="cards-dual-grid">
+                    <div class="deck-card stripe-amber">
+                        <h3 class="deck-card-title">Customer Satisfaction Survey</h3>
+                        <p style="font-size: 0.95rem; color: var(--ink-muted); margin-bottom: 16px;">
+                            Rate current transaction to record feedback in real-time:
+                        </p>
+                        <div style="display:flex; gap: 10px; justify-content: center; margin-bottom: 18px;">
+                            <button class="btn-craft btn-outline" onclick="submitCsatRating(5)">⭐⭐⭐⭐⭐ (5)</button>
+                            <button class="btn-craft btn-outline" onclick="submitCsatRating(4)">⭐⭐⭐⭐ (4)</button>
+                            <button class="btn-craft btn-outline" onclick="submitCsatRating(3)">⭐⭐⭐ (3)</button>
+                        </div>
+                        <p style="font-size: 0.85rem; color: var(--ink-muted); text-align: center;">
+                            Encapsulated inside <span class="code-pill">CustomerFeedback</span> model.
+                        </p>
+                    </div>
+
+                    <div class="deck-card stripe-green">
+                        <h3 class="deck-card-title">Live Metrics Tracked</h3>
+                        <ul class="deck-card-list">
+                            <li>Rolling average CSAT per service desk.</li>
+                            <li>Average transaction handling duration.</li>
+                            <li>Real-time SLA adherence rates.</li>
+                        </ul>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SLIDE 10: DYNAMIC PRIORITY SCORE MATRIX -->
+            <section class="slide" id="slide-10">
+                <div class="slide-header">
+                    <h2 class="slide-title">Live Dynamic Priority Matrix</h2>
+                    <div class="amber-bar"></div>
+                </div>
+
+                <div class="deck-card" style="padding: 20px; max-height: 420px; overflow-y: auto;">
+                    <table class="craft-table">
+                        <thead>
+                            <tr>
+                                <th>Rank</th>
+                                <th>Token</th>
+                                <th>Customer</th>
+                                <th>Tier</th>
+                                <th>Wait Time</th>
+                                <th>Dynamic Score</th>
+                                <th>Formula EWT</th>
+                                <th>Service</th>
+                            </tr>
+                        </thead>
+                        <tbody id="slideMatrixTbody">
+                            <!-- Injected dynamically -->
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- SLIDE 11: FAULT TOLERANCE & CUSTOM EXCEPTIONS -->
+            <section class="slide" id="slide-11">
+                <div class="slide-header">
+                    <h2 class="slide-title">Custom Exception Hierarchy</h2>
+                    <div class="amber-bar"></div>
+                </div>
+
+                <div class="cards-tri-grid">
+                    <div class="deck-card stripe-red">
+                        <h3 class="deck-card-title" style="font-size: 1.3rem;">QueueEmptyException</h3>
+                        <p style="font-size: 0.88rem; color: var(--ink-muted); line-height: 1.5;">
+                            Thrown when counter calls <span class="code-pill">serveNextManual()</span> while queue contains zero waiting tokens.
+                        </p>
+                    </div>
+
+                    <div class="deck-card stripe-amber">
+                        <h3 class="deck-card-title" style="font-size: 1.3rem;">CounterUnavailableException</h3>
+                        <p style="font-size: 0.88rem; color: var(--ink-muted); line-height: 1.5;">
+                            Thrown if service desk is unassigned, offline, or already occupied with an active customer.
+                        </p>
+                    </div>
+
+                    <div class="deck-card stripe-blue">
+                        <h3 class="deck-card-title" style="font-size: 1.3rem;">InvalidTokenException</h3>
+                        <p style="font-size: 0.88rem; color: var(--ink-muted); line-height: 1.5;">
+                            Thrown during cancellation or wait-time calculation if token identifier is invalid or missing.
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SLIDE 12: EXECUTIVE SUMMARY & HUB LAUNCH -->
+            <section class="slide" id="slide-12">
+                <div class="slide-header">
+                    <h2 class="slide-title">Summary & Operations Hub</h2>
+                    <div class="amber-bar"></div>
+                </div>
+
+                <div class="cards-dual-grid">
+                    <div class="deck-card stripe-green">
+                        <h3 class="deck-card-title">Key Innovations</h3>
+                        <ul class="deck-card-list">
+                            <li>Formula: <strong>(Total Tokens × Avg Wait Time) / Total Counters</strong>.</li>
+                            <li>Anti-Starvation dynamic aging guarantees zero customer neglect.</li>
+                            <li>Full Java OOP principles with concurrent thread-safe queues.</li>
+                            <li>Speech synthesis & Ten Pound Feather craft aesthetic.</li>
+                        </ul>
+                    </div>
+
+                    <div class="deck-card stripe-amber" style="text-align: center; justify-content: center; align-items: center;">
+                        <div style="font-size: 40px; margin-bottom: 10px;">⚡</div>
+                        <h3 class="deck-card-title">Operational Terminals</h3>
+                        <p style="font-size: 0.95rem; color: var(--ink-muted); margin-bottom: 20px;">
+                            Jump into the full-screen terminal operations dashboard for Kiosk, TV Display, Teller Desks, and Analytics.
+                        </p>
+                        <button class="btn-craft btn-amber" style="padding: 16px 34px; font-size: 1.05rem;" onclick="setMode('terminals')">
+                            Open Full Terminals Hub →
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+        </div>
+
+        <!-- ========================================================
+             OPERATIONAL TERMINALS HUB VIEW (MODE B)
+             ======================================================== -->
+        <div id="terminals-view">
+            <div class="terminals-nav">
+                <button class="t-tab-btn active" onclick="switchTerminalTab('kiosk')">📱 Self-Service Kiosk</button>
+                <button class="t-tab-btn" onclick="switchTerminalTab('tv')">📺 Public TV Board</button>
+                <button class="t-tab-btn" onclick="switchTerminalTab('teller')">💻 Teller Desk Terminal</button>
+                <button class="t-tab-btn" onclick="switchTerminalTab('analytics')">📈 SLA & CSAT Analytics</button>
+            </div>
+
+            <!-- TERMINAL TAB 1: KIOSK -->
+            <div class="terminal-panel active" id="term-kiosk">
+                <div class="cards-dual-grid">
+                    <div class="deck-card stripe-green">
+                        <h3 class="deck-card-title">🎟️ Issue Customer Token</h3>
+                        <form onsubmit="handleKioskTerminalSubmit(event)">
+                            <div style="margin-bottom: 14px;">
+                                <label style="display:block; font-size:0.8rem; font-weight:700; color:var(--ink-muted); margin-bottom:6px; text-transform:uppercase;">Customer Full Name</label>
+                                <input type="text" id="tKioskName" placeholder="e.g. Liam Henderson" required style="width:100%; padding:12px; border-radius:8px; border:1px solid rgba(13,71,62,0.2); font-size:1rem; background:var(--paper);">
+                            </div>
+
+                            <div style="margin-bottom: 14px;">
+                                <label style="display:block; font-size:0.8rem; font-weight:700; color:var(--ink-muted); margin-bottom:6px; text-transform:uppercase;">Customer Category</label>
+                                <div class="kiosk-cat-grid">
+                                    <div class="kiosk-cat-box active" id="tCatReg" onclick="selectTKioskCategory('REGULAR')">
+                                        <div style="font-size:24px; margin-bottom:4px;">👤</div>
+                                        <div style="font-weight:700;">Regular</div>
+                                    </div>
+                                    <div class="kiosk-cat-box" id="tCatSnr" onclick="selectTKioskCategory('SENIOR')">
+                                        <div style="font-size:24px; margin-bottom:4px;">👵</div>
+                                        <div style="font-weight:700;">Senior 60+</div>
+                                    </div>
+                                    <div class="kiosk-cat-box" id="tCatVip" onclick="selectTKioskCategory('VIP')">
+                                        <div style="font-size:24px; margin-bottom:4px;">👑</div>
+                                        <div style="font-weight:700;">VIP</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div id="tSeniorAgeBox" style="display:none; margin-bottom:14px;">
+                                <label style="display:block; font-size:0.8rem; font-weight:700; color:var(--ink-muted); margin-bottom:6px;">Senior Citizen Age</label>
+                                <input type="number" id="tSeniorAge" value="68" min="60" style="width:100%; padding:10px; border-radius:8px; border:1px solid rgba(13,71,62,0.2); background:var(--paper);">
+                            </div>
+
+                            <div style="margin-bottom: 18px;">
+                                <label style="display:block; font-size:0.8rem; font-weight:700; color:var(--ink-muted); margin-bottom:6px; text-transform:uppercase;">Service Type</label>
+                                <select id="tKioskService" style="width:100%; padding:12px; border-radius:8px; border:1px solid rgba(13,71,62,0.2); font-size:0.95rem; background:var(--paper);">
+                                    <option value="QUICK_CASH">⚡ Quick Cash / Deposit (~3 mins)</option>
+                                    <option value="ACCOUNT_SERVICES">📝 Account Opening & Updates (~8 mins)</option>
+                                    <option value="LOAN_CONSULTATION">💼 Loan & Wealth Advisory (~15 mins)</option>
+                                    <option value="GENERAL_INQUIRY">ℹ️ General Inquiry & Support (~5 mins)</option>
+                                </select>
+                            </div>
+
+                            <button type="submit" class="btn-craft btn-amber" style="width:100%; justify-content:center; padding:14px; font-size:1rem;">
+                                🖨️ Print & Issue Token
+                            </button>
+                        </form>
+                    </div>
+
+                    <div>
+                        <div class="craft-ticket" id="tTicketPass">
+                            <div style="text-align: center; font-family: var(--font-caps); font-size: 0.8rem; letter-spacing: 0.15em; color: var(--amber);">OMNIQUEUE DIGITAL PASS</div>
+                            <div class="ticket-token-huge" id="tPassTokenId">REG-100</div>
+                            <div style="text-align:center; font-weight:700; font-size:1.15rem; color:var(--ink); margin-bottom:14px;" id="tPassCustomer">Guest Customer</div>
+                            <hr style="border:none; border-top:1px dashed rgba(13, 71, 62, 0.2); margin: 14px 0;">
+                            <div style="display:flex; justify-content:space-between; margin-bottom: 8px;">
+                                <span style="color:var(--ink-muted);">Service:</span>
+                                <strong id="tPassService">Quick Cash</strong>
+                            </div>
+                            <div style="display:flex; justify-content:space-between; margin-bottom: 8px;">
+                                <span style="color:var(--ink-muted);">Tier:</span>
+                                <strong id="tPassTier">Regular Priority</strong>
+                            </div>
+                            <div style="display:flex; justify-content:space-between;">
+                                <span style="color:var(--ink-muted);">Formula Wait:</span>
+                                <strong style="color:var(--amber);" id="tPassWait">~0 mins</strong>
+                            </div>
+                            <div style="text-align:center; margin-top:16px; padding:10px; background:var(--paper); border-radius:8px; font-size:0.8rem; color:var(--ink-muted);">
+                                Formula: (Total Tokens × Avg Wait Time) / Total Counters
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TERMINAL TAB 2: TV DISPLAY -->
+            <div class="terminal-panel" id="term-tv">
+                <div class="cards-dual-grid">
+                    <div>
+                        <div class="tv-hero-call">
+                            <div style="font-family:var(--font-caps); font-size:0.9rem; letter-spacing:0.18em; color:#FCD34D;">
+                                🔔 ATTENTION PLEASE • NOW CALLING
+                            </div>
+                            <div class="tv-hero-token" id="tTvHeroToken">--</div>
+                            <div style="font-size: 1.5rem; font-weight: 700;" id="tTvHeroCustomer">Waiting for Next Call...</div>
+                            <div style="font-size: 1rem; color: #E0F2FE; margin-top: 6px;" id="tTvHeroCounter">--</div>
+                        </div>
+
+                        <div class="deck-card stripe-green">
+                            <h3 class="deck-card-title" style="margin-bottom:14px;">🏢 Active Counter Statuses</h3>
+                            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap: 12px;" id="tTvCountersGrid">
+                                <!-- Populated dynamically -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="deck-card stripe-amber">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+                            <h3 class="deck-card-title" style="margin:0;">📋 Waiting Queue</h3>
+                            <span class="badge badge-regular" id="tTvWaitCountBadge">0 Waiting</span>
+                        </div>
+                        <div style="max-height: 420px; overflow-y:auto;" id="tTvUpcomingList">
+                            <!-- Populated dynamically -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TERMINAL TAB 3: TELLER WORKSTATION -->
+            <div class="terminal-panel" id="term-teller">
+                <div class="cards-dual-grid">
+                    <div class="deck-card stripe-blue">
+                        <h3 class="deck-card-title">👤 Select Counter Desk</h3>
+                        <div id="tTellerDeskList">
+                            <!-- Populated dynamically -->
+                        </div>
+                    </div>
+
+                    <div class="deck-card stripe-green">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 18px;">
+                            <div>
+                                <h3 class="deck-card-title" style="margin:0;" id="tTellerActiveDeskTitle">Desk 1: Express Fast-Track</h3>
+                                <div style="font-size:0.85rem; color:var(--ink-muted);" id="tTellerActiveDeskSpec">Specialization: Quick Cash</div>
+                            </div>
+                            <span class="badge badge-regular" id="tTellerActiveDeskBadge">READY</span>
+                        </div>
+
+                        <div style="background:var(--paper); border-radius:12px; padding:24px; text-align:center; margin-bottom:20px;">
+                            <div style="font-size:0.8rem; text-transform:uppercase; color:var(--ink-muted);">Currently Serving</div>
+                            <div style="font-family:var(--font-mono); font-size:2.8rem; font-weight:800; color:var(--ink); margin:8px 0;" id="tTellerServingToken">--</div>
+                            <div style="font-size:1.1rem; font-weight:700;" id="tTellerServingName">No active customer</div>
+                            <div style="font-size:0.85rem; color:var(--ink-muted);" id="tTellerServingService">Click [Call Next Token] below</div>
+                        </div>
+
+                        <div style="display:flex; gap:12px;">
+                            <button class="btn-craft btn-amber" style="flex:1; justify-content:center; padding:15px;" onclick="tellerCallNextAction()">
+                                ⚡ Call Next Token
+                            </button>
+                            <button class="btn-craft btn-outline" style="padding:15px 22px;" onclick="submitCsatRating(5)">
+                                ⭐ Complete & CSAT
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TERMINAL TAB 4: ANALYTICS -->
+            <div class="terminal-panel" id="term-analytics">
+                <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 22px;">
+                    <div class="deck-card stripe-green" style="padding:20px;">
+                        <div style="font-size:0.75rem; color:var(--ink-muted); text-transform:uppercase;">Waiting Queue</div>
+                        <div style="font-size:2rem; font-weight:800; color:var(--ink); margin-top:4px;" id="tStatWaiting">0</div>
+                    </div>
+                    <div class="deck-card stripe-red" style="padding:20px;">
+                        <div style="font-size:0.75rem; color:var(--ink-muted); text-transform:uppercase;">SLA Risk Breaches</div>
+                        <div style="font-size:2rem; font-weight:800; color:var(--red-stripe); margin-top:4px;" id="tStatBreaches">0</div>
+                    </div>
+                    <div class="deck-card stripe-blue" style="padding:20px;">
+                        <div style="font-size:0.75rem; color:var(--ink-muted); text-transform:uppercase;">Active Counters</div>
+                        <div style="font-size:2rem; font-weight:800; color:var(--ink); margin-top:4px;" id="tStatDesks">3</div>
+                    </div>
+                    <div class="deck-card stripe-amber" style="padding:20px;">
+                        <div style="font-size:0.75rem; color:var(--ink-muted); text-transform:uppercase;">Queue Wait (Formula)</div>
+                        <div style="font-size:2rem; font-weight:800; color:var(--amber); margin-top:4px;" id="tStatFormulaEwt">0 mins</div>
+                    </div>
+                </div>
+
+                <div class="deck-card" style="padding:22px;">
+                    <h3 class="deck-card-title" style="margin-bottom:16px;">Live Queue Priority Matrix</h3>
+                    <div style="overflow-x:auto;">
+                        <table class="craft-table">
+                            <thead>
+                                <tr>
+                                    <th>Rank</th>
+                                    <th>Token ID</th>
+                                    <th>Customer</th>
+                                    <th>Tier</th>
+                                    <th>Elapsed Wait</th>
+                                    <th>Dynamic Score</th>
+                                    <th>Formula EWT</th>
+                                    <th>Service</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tAnalyticsTbody">
+                                <!-- Populated dynamically -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- ========================================================
+         DECK FOOTER BAR (From Screenshot: "Priority Token Queue | 2 / 12")
+         ======================================================== -->
+    <footer class="deck-footer" id="deckFooter">
+        <div class="deck-footer-status" id="deckStatusText">
+            Priority Token Queue | 2 / 12
+        </div>
+
+        <div class="deck-nav-controls">
+            <button class="slide-arrow-btn" onclick="prevSlide()" title="Previous Slide (←)">‹</button>
+            <div class="slide-dots-container" id="slideDotsContainer">
+                <!-- 12 Dots Generated via JavaScript -->
+            </div>
+            <button class="slide-arrow-btn" onclick="nextSlide()" title="Next Slide (→)">›</button>
+        </div>
+    </footer>
+
+    <!-- ========================================================
+         VINTAGE WOODCUT GRAMOPHONE / SOUND MACHINE (.snd)
+         ======================================================== -->
+    <button class="snd-machine" id="sndMachine" type="button" aria-pressed="false" onclick="toggleAudio()" title="Toggle Vintage Sound & Voice Experience">
+        <svg viewBox="0 0 360 378" aria-hidden="true">
+            <g fill="currentColor">
+                <!-- Gramophone Bell Horn -->
+                <path d="M212 15 L254 51 L283 128 L289 185 L260 217 L227 175 L201 99 L196 62 Z"/>
+                <path d="M190 43 L192 97 L140 129 L97 151 L95 146 L149 96 L170 71 Z"/>
+                <!-- Rotating Vinyl Record Disc -->
+                <g class="disc">
+                    <ellipse cx="160" cy="258" rx="65" ry="18" fill="none" stroke="currentColor" stroke-width="4"/>
+                    <ellipse cx="160" cy="258" rx="40" ry="11" fill="none" stroke="currentColor" stroke-width="2.5"/>
+                    <ellipse cx="160" cy="258" rx="12" ry="3.5" fill="currentColor"/>
+                </g>
+                <!-- Platter Arm -->
+                <path d="M 230 200 L 170 250" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+                <!-- Cabinet Box Base -->
+                <polygon points="55,320 265,320 265,280 55,280"/>
+                <polygon points="40,340 280,340 265,320 55,320"/>
+            </g>
+        </svg>
+    </button>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast">
+        <span style="font-size:22px;">🔔</span>
+        <div>
+            <div style="font-weight:700;" id="toastTitle">Notification</div>
+            <div style="font-size:0.85rem;" id="toastBody">Action complete</div>
+        </div>
+    </div>
+
+    <!-- ========================================================
+         HIGH PERFORMANCE JAVASCRIPT ENGINE (LAG-FREE)
+         ======================================================== -->
+    <script>
+        // State variables
+        const TOTAL_SLIDES = 12;
+        let currentSlideIndex = 1; // Start from Slide 1 (Cover)
+        let currentMode = 'deck';   // 'deck' or 'terminals'
+        let selectedTKioskCategory = 'REGULAR';
+        let selectedTellerCounterId = 1;
+        let lastAnnouncedTokenId = null;
+        let latestData = null;
+        let lastDataHash = "";
+        let isAudioEnabled = false;
+        let audioCtx = null;
+        let isPolling = false;
+
+        // Initialize Slides Dots
+        function initSlideDots() {
+            const container = document.getElementById('slideDotsContainer');
+            container.innerHTML = '';
+            for (let i = 1; i <= TOTAL_SLIDES; i++) {
+                const dot = document.createElement('div');
+                dot.className = `slide-dot ${i === currentSlideIndex ? 'active' : ''}`;
+                dot.onclick = () => jumpToSlide(i);
+                dot.title = `Slide ${i} of ${TOTAL_SLIDES}`;
+                container.appendChild(dot);
+            }
+        }
+
+        // Slide Navigation
+        function updateSlideDisplay() {
+            document.querySelectorAll('.slide').forEach(s => s.classList.remove('active'));
+            const curSlide = document.getElementById(`slide-${currentSlideIndex}`);
+            if (curSlide) curSlide.classList.add('active');
+
+            // Exact text from screenshot for Slide 2: "Priority Token Queue | 2 / 12"
+            document.getElementById('deckStatusText').textContent = `Priority Token Queue | ${currentSlideIndex} / ${TOTAL_SLIDES}`;
+
+            // Update dots
+            document.querySelectorAll('.slide-dot').forEach((dot, idx) => {
+                dot.classList.toggle('active', idx + 1 === currentSlideIndex);
+            });
+        }
+
+        function nextSlide() {
+            if (currentSlideIndex < TOTAL_SLIDES) {
+                currentSlideIndex++;
+                updateSlideDisplay();
+                playClickSound();
+            }
+        }
+
+        function prevSlide() {
+            if (currentSlideIndex > 1) {
+                currentSlideIndex--;
+                updateSlideDisplay();
+                playClickSound();
+            }
+        }
+
+        function jumpToSlide(index) {
+            if (index >= 1 && index <= TOTAL_SLIDES) {
+                currentSlideIndex = index;
+                setMode('deck');
+                updateSlideDisplay();
+                playClickSound();
+            }
+        }
+
+        // Mode Switcher (Deck vs Terminals)
+        function setMode(mode) {
+            currentMode = mode;
+            if (mode === 'deck') {
+                document.getElementById('deck-view').style.display = 'flex';
+                document.getElementById('terminals-view').classList.remove('active');
+                document.getElementById('deckFooter').style.display = 'flex';
+                document.getElementById('btnModeDeck').classList.add('active');
+                document.getElementById('btnModeTerminals').classList.remove('active');
+            } else {
+                document.getElementById('deck-view').style.display = 'none';
+                document.getElementById('terminals-view').classList.add('active');
+                document.getElementById('deckFooter').style.display = 'none';
+                document.getElementById('btnModeDeck').classList.remove('active');
+                document.getElementById('btnModeTerminals').classList.add('active');
+            }
+            playClickSound();
+        }
+
+        // Terminal Tabs
+        function switchTerminalTab(tabId) {
+            document.querySelectorAll('.t-tab-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.terminal-panel').forEach(p => p.classList.remove('active'));
+
+            const activeBtn = Array.from(document.querySelectorAll('.t-tab-btn')).find(b => b.getAttribute('onclick').includes(tabId));
+            if (activeBtn) activeBtn.classList.add('active');
+
+            const activePanel = document.getElementById(`term-${tabId}`);
+            if (activePanel) activePanel.classList.add('active');
+            playClickSound();
+        }
+
+        // Arnav Menu Toggle (Fixed propagation)
+        function toggleArnavMenu(e) {
+            if (e) e.stopPropagation();
+            const menu = document.getElementById('arnavMenu');
+            menu.classList.toggle('open');
+            playClickSound();
+        }
+
+        document.addEventListener('click', (e) => {
+            const menu = document.getElementById('arnavMenu');
+            const badge = document.getElementById('arnavBadgeBtn');
+            if (menu && menu.classList.contains('open')) {
+                // Only close if click is outside both menu and badge
+                if (!menu.contains(e.target) && !badge.contains(e.target)) {
+                    menu.classList.remove('open');
+                }
+            }
+        });
+
+        // Keyboard arrow navigation
+        window.addEventListener('keydown', (e) => {
+            if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+            if (currentMode === 'deck') {
+                if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
+                    nextSlide();
+                } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+                    prevSlide();
+                }
+            }
+        });
+
+        // Lightweight Ambient Canvas — throttled to 15fps via setTimeout (zero RAF overhead)
+        function initCanvas() {
+            const canvas = document.getElementById('gl');
+            const ctx = canvas.getContext('2d');
+            let width = canvas.width = window.innerWidth;
+            let height = canvas.height = window.innerHeight;
+
+            window.addEventListener('resize', () => {
+                width = canvas.width = window.innerWidth;
+                height = canvas.height = window.innerHeight;
+            }, { passive: true });
+
+            // Only 8 particles for near-zero CPU impact
+            const particles = [];
+            for (let i = 0; i < 8; i++) {
+                particles.push({
+                    x: Math.random() * width,
+                    y: Math.random() * height,
+                    r: Math.random() * 1.5 + 0.6,
+                    vy: Math.random() * 0.22 + 0.06,
+                    vx: (Math.random() - 0.5) * 0.12,
+                    alpha: Math.random() * 0.22 + 0.08
+                });
+            }
+
+            function draw() {
+                if (document.hidden) {
+                    // Pause canvas when tab is not visible
+                    setTimeout(draw, 2000);
+                    return;
+                }
+                ctx.clearRect(0, 0, width, height);
+                for (let p of particles) {
+                    p.y -= p.vy;
+                    p.x += p.vx;
+                    if (p.y < -10) { p.y = height + 10; p.x = Math.random() * width; }
+                    if (p.x < -10) p.x = width + 10;
+                    if (p.x > width + 10) p.x = -10;
+
+                    ctx.fillStyle = `rgba(234, 140, 0, ${p.alpha})`;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                // 15fps via setTimeout — far less CPU overhead than RAF loop
+                setTimeout(draw, 66);
+            }
+            draw();
+        }
+
+        // Formula Interactive Calculator (Slide 4) — Formula: Total Tokens * Avg Wait Time / Total Counters
+        function updateFormulaCalc() {
+            const tokens = parseInt(document.getElementById('calcTokensSlider').value);
+            const avgTime = parseFloat(document.getElementById('calcAvgSlider').value);
+            const counters = parseInt(document.getElementById('calcCountersSlider').value);
+
+            document.getElementById('calcTokensVal').textContent = tokens;
+            document.getElementById('calcAvgVal').textContent = avgTime.toFixed(1) + ' mins';
+            document.getElementById('calcCountersVal').textContent = counters;
+
+            // Correct Formula: Total Tokens * Avg Wait Time / Total Counters
+            const result = Math.round((tokens * avgTime) / Math.max(1, counters));
+            document.getElementById('calcResultDisplay').textContent = result + ' mins';
+
+            // Update the breakdown text
+            const breakdown = document.getElementById('calcBreakdown');
+            if (breakdown) {
+                breakdown.textContent = `( ${tokens} × ${avgTime.toFixed(1)} ) / ${counters} = ${result} mins`;
+            }
+        }
+
+        // Web Audio Synthesizer (Chime & Bell)
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function toggleAudio() {
+            initAudio();
+            isAudioEnabled = !isAudioEnabled;
+            const machine = document.getElementById('sndMachine');
+            if (isAudioEnabled) {
+                machine.classList.add('playing');
+                machine.setAttribute('aria-pressed', 'true');
+                playBellChime();
+                showToast("Sound Active", "Harmonic queue bell chimes enabled!");
+            } else {
+                machine.classList.remove('playing');
+                machine.setAttribute('aria-pressed', 'false');
+                showToast("Sound Muted", "Audio muted.");
+            }
+        }
+
+        function playBellChime() {
+            if (!isAudioEnabled || !audioCtx) return;
+            try {
+                const t0 = audioCtx.currentTime;
+                const osc1 = audioCtx.createOscillator();
+                const gain1 = audioCtx.createGain();
+                osc1.type = 'sine';
+                osc1.frequency.setValueAtTime(587.33, t0); // D5
+                gain1.gain.setValueAtTime(0.18, t0);
+                gain1.gain.exponentialRampToValueAtTime(0.001, t0 + 0.7);
+                osc1.connect(gain1);
+                gain1.connect(audioCtx.destination);
+                osc1.start(t0);
+                osc1.stop(t0 + 0.7);
+
+                const t1 = t0 + 0.28;
+                const osc2 = audioCtx.createOscillator();
+                const gain2 = audioCtx.createGain();
+                osc2.type = 'sine';
+                osc2.frequency.setValueAtTime(440.00, t1); // A4
+                gain2.gain.setValueAtTime(0.2, t1);
+                gain2.gain.exponentialRampToValueAtTime(0.001, t1 + 1.0);
+                osc2.connect(gain2);
+                gain2.connect(audioCtx.destination);
+                osc2.start(t1);
+                osc2.stop(t1 + 1.0);
+            } catch (e) {}
+        }
+
+        function playClickSound() {
+            if (!isAudioEnabled || !audioCtx) return;
+            try {
+                const t0 = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(650, t0);
+                osc.frequency.exponentialRampToValueAtTime(120, t0 + 0.03);
+                gain.gain.setValueAtTime(0.03, t0);
+                gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.03);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(t0);
+                osc.stop(t0 + 0.03);
+            } catch (e) {}
+        }
+
+        function speakAnnouncement(tokenId, deskId) {
+            playBellChime();
+            if ('speechSynthesis' in window) {
+                try {
+                    window.speechSynthesis.cancel();
+                    const cleanToken = tokenId.replace('-', ' ');
+                    const text = `Attention please: Token ${cleanToken}, proceed to Counter ${deskId}.`;
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    utterance.rate = 0.95;
+                    utterance.pitch = 1.0;
+                    setTimeout(() => window.speechSynthesis.speak(utterance), 300);
+                } catch (e) {}
+            }
+        }
+
+        function testVoice() {
+            initAudio();
+            isAudioEnabled = true;
+            document.getElementById('sndMachine').classList.add('playing');
+            speakAnnouncement('VIP-101', 2);
+            showToast("Voice Synthesizer", "Announcing: Token VIP 101 proceed to Counter 2.");
+        }
+
+        // Live API Polling with Smart Dirty-Checking (Zero UI Jitter/Lag)
+        async function fetchStatus() {
+            if (isPolling) return;
+            isPolling = true;
+            try {
+                const res = await fetch('/api/status');
+                if (!res.ok) return;
+                const data = await res.json();
+                latestData = data;
+                
+                // Compare hash to avoid unnecessary DOM wipes
+                const currentHash = JSON.stringify({
+                    sim: data.simulationRunning,
+                    wait: data.waitingCount,
+                    tokens: data.waitingTokens.map(t => `${t.id}-${t.effectiveScore}`),
+                    counters: data.counters.map(c => `${c.id}-${c.isBusy}-${c.serving?.id || ''}`)
+                });
+
+                if (currentHash !== lastDataHash) {
+                    lastDataHash = currentHash;
+                    renderAllData(data);
+                }
+            } catch (e) {
+            } finally {
+                isPolling = false;
+            }
+        }
+
+        function renderAllData(data) {
+            if (!data) return;
+
+            // Sim Status Text & Button
+            const simTextEl = document.getElementById('slideSimStatusText');
+            if (simTextEl) simTextEl.textContent = data.simulationRunning ? "Running (2x Speed)" : "Simulation Idle";
+
+            const simBtn = document.getElementById('slideSimToggleBtn');
+            if (simBtn) {
+                simBtn.innerHTML = data.simulationRunning 
+                    ? "🛑 Stop Simulation" 
+                    : "🤖 Start Background Traffic Simulator";
+            }
+
+            // Formula Live Queue Stats Banner
+            const liveFormulaEl = document.getElementById('liveFormulaStats');
+            if (liveFormulaEl && data.ewtFormula) {
+                liveFormulaEl.textContent = `Queue: ${data.ewtFormula.totalTokens} tokens | ${data.ewtFormula.totalCounters} counters | EWT: ~${data.ewtFormula.estimatedWaitMinutes} mins`;
+            }
+
+            // TV Hero Announcement
+            let activeServing = data.counters.find(c => c.serving);
+            if (activeServing) {
+                const tok = activeServing.serving;
+                if (tok.id !== lastAnnouncedTokenId) {
+                    lastAnnouncedTokenId = tok.id;
+                    // Update slide 7 TV Hero
+                    document.getElementById('slideTvHeroToken').textContent = tok.id;
+                    document.getElementById('slideTvHeroCustomer').textContent = tok.name;
+                    document.getElementById('slideTvHeroCounter').textContent = `${activeServing.name} (${activeServing.specialization})`;
+                    
+                    // Update terminal TV Hero
+                    document.getElementById('tTvHeroToken').textContent = tok.id;
+                    document.getElementById('tTvHeroCustomer').textContent = tok.name;
+                    document.getElementById('tTvHeroCounter').textContent = `Proceed to ${activeServing.name} (${activeServing.specialization})`;
+
+                    speakAnnouncement(tok.id, activeServing.id);
+                }
+            }
+
+            // Slide 6 Desk cards tokens
+            if (data.counters.length >= 3) {
+                document.getElementById('slideCounter1Token').textContent = data.counters[0].serving ? data.counters[0].serving.id : 'IDLE';
+                document.getElementById('slideCounter2Token').textContent = data.counters[1].serving ? data.counters[1].serving.id : 'IDLE';
+                document.getElementById('slideCounter3Token').textContent = data.counters[2].serving ? data.counters[2].serving.id : 'IDLE';
+            }
+
+            // Slide 10 Priority Matrix Table
+            const matrixTbody = document.getElementById('slideMatrixTbody');
+            if (matrixTbody) {
+                matrixTbody.innerHTML = (data.waitingTokens.length === 0)
+                    ? `<tr><td colspan="8" style="text-align:center; padding:22px; color:var(--ink-muted);">All customers served! Queue is currently empty.</td></tr>`
+                    : data.waitingTokens.map((t, idx) => `
+                        <tr>
+                            <td><strong style="color:var(--amber);">#${idx + 1}</strong></td>
+                            <td><span class="code-pill">${t.id}</span></td>
+                            <td><strong>${t.name}</strong></td>
+                            <td><span class="badge badge-${t.priority.toLowerCase()}">${t.priorityLabel}</span></td>
+                            <td>${t.elapsedMinutes} mins</td>
+                            <td><strong style="color:var(--ink);">${t.effectiveScore}</strong></td>
+                            <td><strong style="color:var(--amber);">~${t.tokenEwt || 0} mins</strong></td>
+                            <td>${t.service}</td>
+                        </tr>
+                    `).join('');
+            }
+
+            // Terminal TV Counters Grid
+            const tTvGrid = document.getElementById('tTvCountersGrid');
+            if (tTvGrid) {
+                tTvGrid.innerHTML = data.counters.map(c => `
+                    <div style="background:var(--paper); border:1px solid ${c.isBusy ? 'var(--amber)' : 'rgba(13,71,62,0.2)'}; border-radius:10px; padding:12px; text-align:center;">
+                        <div style="font-weight:700; font-size:0.85rem;">${c.name}</div>
+                        <div style="font-size:0.75rem; color:var(--ink-muted); margin-bottom:4px;">${c.specialization}</div>
+                        <div style="font-family:var(--font-mono); font-size:1.3rem; font-weight:800; color:${c.isBusy ? 'var(--amber)' : 'var(--green-stripe)'};">
+                            ${c.serving ? c.serving.id : 'IDLE'}
+                        </div>
+                    </div>
+                `).join('');
+            }
+
+            // Terminal TV Upcoming Queue
+            const tTvWaitBadge = document.getElementById('tTvWaitCountBadge');
+            if (tTvWaitBadge) tTvWaitBadge.textContent = `${data.waitingCount} Waiting`;
+
+            const tTvUpcoming = document.getElementById('tTvUpcomingList');
+            if (tTvUpcoming) {
+                tTvUpcoming.innerHTML = (data.waitingTokens.length === 0)
+                    ? `<div style="text-align:center; padding:24px; color:var(--ink-muted);">Queue is completely clear.</div>`
+                    : data.waitingTokens.slice(0, 8).map((t, idx) => `
+                        <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border-bottom:1px solid rgba(13,71,62,0.08);">
+                            <span style="font-weight:700; color:var(--amber); width:28px;">#${idx+1}</span>
+                            <span class="code-pill">${t.id}</span>
+                            <span style="font-weight:600;">${t.name}</span>
+                            <span class="badge badge-${t.priority.toLowerCase()}">${t.priorityLabel}</span>
+                        </div>
+                    `).join('');
+            }
+
+            // Terminal Teller Desks List
+            const tTellerList = document.getElementById('tTellerDeskList');
+            if (tTellerList) {
+                tTellerList.innerHTML = data.counters.map(c => `
+                    <div style="background:${c.id === selectedTellerCounterId ? 'var(--paper-alt)' : 'var(--paper)'}; border:2px solid ${c.id === selectedTellerCounterId ? 'var(--amber)' : 'rgba(13,71,62,0.15)'}; border-radius:10px; padding:12px; margin-bottom:10px; cursor:pointer;" onclick="selectTellerCounter(${c.id})">
+                        <div style="display:flex; justify-content:space-between;">
+                            <strong>${c.name}</strong>
+                            <span style="font-size:0.75rem; font-weight:700; color:${c.isBusy ? 'var(--amber)' : 'var(--green-stripe)'};">${c.isBusy ? 'BUSY' : 'READY'}</span>
+                        </div>
+                        <div style="font-size:0.75rem; color:var(--ink-muted); margin-top:2px;">${c.specialization}</div>
+                        <div style="font-size:0.75rem; color:var(--ink-muted); margin-top:4px;">Served: ${c.servedCount} | CSAT: ⭐ ${c.avgCsat}</div>
+                    </div>
+                `).join('');
+            }
+
+            // Selected Desk in Teller Terminal
+            const curCounter = data.counters.find(c => c.id === selectedTellerCounterId) || data.counters[0];
+            if (curCounter) {
+                document.getElementById('tTellerActiveDeskTitle').textContent = curCounter.name;
+                document.getElementById('tTellerActiveDeskSpec').textContent = `Specialization: ${curCounter.specialization}`;
+                const b = document.getElementById('tTellerActiveDeskBadge');
+                b.textContent = curCounter.isBusy ? 'BUSY' : 'READY';
+                b.style.background = curCounter.isBusy ? 'var(--amber)' : 'var(--green-stripe)';
+                b.style.color = '#fff';
+
+                if (curCounter.serving) {
+                    document.getElementById('tTellerServingToken').textContent = curCounter.serving.id;
+                    document.getElementById('tTellerServingName').textContent = curCounter.serving.name;
+                    document.getElementById('tTellerServingService').textContent = curCounter.serving.service;
+                } else {
+                    document.getElementById('tTellerServingToken').textContent = '--';
+                    document.getElementById('tTellerServingName').textContent = 'No active customer';
+                    document.getElementById('tTellerServingService').textContent = 'Click [Call Next Token] below';
+                }
+            }
+
+            // Terminal Analytics Tab Stats
+            document.getElementById('tStatWaiting').textContent = data.waitingCount;
+            document.getElementById('tStatBreaches').textContent = data.slaBreachedCount;
+            document.getElementById('tStatDesks').textContent = data.activeCounters;
+            if (data.ewtFormula) {
+                document.getElementById('tStatFormulaEwt').textContent = `~${data.ewtFormula.estimatedWaitMinutes} mins`;
+            }
+
+            const tAnalyticsTbody = document.getElementById('tAnalyticsTbody');
+            if (tAnalyticsTbody) {
+                tAnalyticsTbody.innerHTML = (data.waitingTokens.length === 0)
+                    ? `<tr><td colspan="9" style="text-align:center; padding:22px; color:var(--ink-muted);">Queue is currently clear.</td></tr>`
+                    : data.waitingTokens.map((t, idx) => `
+                        <tr>
+                            <td><strong style="color:var(--amber);">#${idx + 1}</strong></td>
+                            <td><span class="code-pill">${t.id}</span></td>
+                            <td><strong>${t.name}</strong></td>
+                            <td><span class="badge badge-${t.priority.toLowerCase()}">${t.priorityLabel}</span></td>
+                            <td>${t.elapsedMinutes} mins</td>
+                            <td><strong style="color:var(--ink);">${t.effectiveScore}</strong></td>
+                            <td><strong style="color:var(--amber);">~${t.tokenEwt || 0} mins</strong></td>
+                            <td>${t.service}</td>
+                            <td>
+                                <button class="btn-craft btn-outline" style="padding:4px 8px; font-size:0.75rem; color:var(--red-stripe);" onclick="cancelToken('${t.id}')">Cancel</button>
+                            </td>
+                        </tr>
+                    `).join('');
+            }
+        }
+
+        // Action Handlers
+        async function issueTokenFromDeck() {
+            playClickSound();
+            const name = document.getElementById('deckKioskName').value || 'Customer';
+            const priority = document.getElementById('deckKioskPriority').value;
+            const service = document.getElementById('deckKioskService').value;
+
+            const body = new URLSearchParams({ name, priority, service, age: 68 });
+            const res = await fetch('/api/issue', { method: 'POST', body });
+            const data = await res.json();
+
+            if (data.success) {
+                document.getElementById('deckPassTokenId').textContent = data.tokenId;
+                document.getElementById('deckPassName').textContent = data.customerName;
+                document.getElementById('deckPassService').textContent = data.service;
+                document.getElementById('deckPassBadge').textContent = `${data.priority} Priority`;
+                document.getElementById('deckPassWait').textContent = `~${data.estWait} mins`;
+
+                showToast("Token Issued!", `Printed pass: ${data.tokenId} (Wait: ~${data.estWait} mins)`);
+                playBellChime();
+                fetchStatus();
+            }
+        }
+
+        async function handleKioskTerminalSubmit(e) {
+            e.preventDefault();
+            playClickSound();
+            const name = document.getElementById('tKioskName').value;
+            const age = document.getElementById('tSeniorAge').value;
+            const service = document.getElementById('tKioskService').value;
+
+            const body = new URLSearchParams({ name, priority: selectedTKioskCategory, age, service });
+            const res = await fetch('/api/issue', { method: 'POST', body });
+            const data = await res.json();
+
+            if (data.success) {
+                document.getElementById('tPassTokenId').textContent = data.tokenId;
+                document.getElementById('tPassCustomer').textContent = data.customerName;
+                document.getElementById('tPassService').textContent = data.service;
+                document.getElementById('tPassTier').textContent = `${selectedTKioskCategory} Priority`;
+                document.getElementById('tPassWait').textContent = `~${data.estWait} mins`;
+
+                showToast("Token Issued!", `Ticket ${data.tokenId} printed for ${data.customerName}`);
+                document.getElementById('tKioskName').value = '';
+                playBellChime();
+                fetchStatus();
+            }
+        }
+
+        function selectTKioskCategory(cat) {
+            selectedTKioskCategory = cat;
+            document.querySelectorAll('.kiosk-cat-box').forEach(b => b.classList.remove('active'));
+            if (cat === 'REGULAR') document.getElementById('tCatReg').classList.add('active');
+            if (cat === 'SENIOR') document.getElementById('tCatSnr').classList.add('active');
+            if (cat === 'VIP') document.getElementById('tCatVip').classList.add('active');
+            document.getElementById('tSeniorAgeBox').style.display = (cat === 'SENIOR') ? 'block' : 'none';
+            playClickSound();
+        }
+
+        function selectTellerCounter(id) {
+            selectedTellerCounterId = id;
+            if (latestData) renderAllData(latestData);
+            playClickSound();
+        }
+
+        async function callTokenForCounter(counterId) {
+            playClickSound();
+            const body = new URLSearchParams({ counterId });
+            const res = await fetch('/api/serve', { method: 'POST', body });
+            const data = await res.json();
+
+            if (data.success) {
+                showToast("Now Calling!", `${data.tokenId} at ${data.counterName}`);
+                speakAnnouncement(data.tokenId, counterId);
+                fetchStatus();
+            } else {
+                // If queue is empty, auto-seed or inform clearly
+                showToast("Notice", "Queue is empty. Click [Seed Customers] from the top Arnav menu to add tokens!");
+            }
+        }
+
+        async function tellerCallNextAction() {
+            await callTokenForCounter(selectedTellerCounterId);
+        }
+
+        async function submitCsatRating(rating) {
+            playClickSound();
+            const cur = latestData?.counters?.find(c => c.id === selectedTellerCounterId);
+            const tokenId = cur?.serving?.id || '';
+            const body = new URLSearchParams({ tokenId, rating, comments: `Rated ${rating} Stars` });
+            await fetch('/api/feedback', { method: 'POST', body });
+            showToast("Feedback Saved", `Customer CSAT recorded: ${rating} Stars! ⭐`);
+            playBellChime();
+            fetchStatus();
+        }
+
+        async function applyAgingTick(minutes) {
+            playClickSound();
+            const body = new URLSearchParams({ minutes });
+            await fetch('/api/aging/tick', { method: 'POST', body });
+            showToast("Aging Applied", `Queue advanced +${minutes} mins. Priority scores updated!`);
+            playBellChime();
+            fetchStatus();
+        }
+
+        async function populateDemoData() {
+            playClickSound();
+            await fetch('/api/populate', { method: 'POST' });
+            showToast("Demo Loaded", "Seeded 5 realistic test tokens!");
+            playBellChime();
+            fetchStatus();
+        }
+
+        async function toggleSimulation() {
+            playClickSound();
+            const res = await fetch('/api/simulation/toggle', { method: 'POST' });
+            const data = await res.json();
+            showToast("Simulation", data.running ? "Auto-simulation active!" : "Simulation paused.");
+            fetchStatus();
+        }
+
+        async function cancelToken(tokenId) {
+            if (!confirm(`Cancel token ${tokenId}?`)) return;
+            const body = new URLSearchParams({ tokenId });
+            await fetch('/api/cancel', { method: 'POST', body });
+            showToast("Cancelled", `Token ${tokenId} removed.`);
+            fetchStatus();
+        }
+
+        function showToast(title, body) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastTitle').textContent = title;
+            document.getElementById('toastBody').textContent = body;
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), 3200);
+        }
+
+        // Initialize Everything on DOM ready
+        document.querySelectorAll('.slide').forEach(s => s.classList.remove('active'));
+        initSlideDots();
+        updateSlideDisplay();
+        initCanvas();
+        updateFormulaCalc();
+        fetchStatus();
+        setInterval(fetchStatus, 3000); // Efficient polling interval — 3s reduces server load
+
+        // Show a welcome toast on load
+        setTimeout(() => showToast('OmniQueue Pro Ready', 'Use → arrows or click slides to navigate!'), 800);
+    </script>
+</body>
+</html>

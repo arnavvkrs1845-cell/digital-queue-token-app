@@ -1,5 +1,6 @@
 package com.queueapp.service;
 
+import com.queueapp.db.DatabaseManager;
 import com.queueapp.exception.CounterUnavailableException;
 import com.queueapp.exception.InvalidTokenException;
 import com.queueapp.exception.QueueEmptyException;
@@ -47,6 +48,9 @@ public class QueueManager implements IQueueManager {
             Token token = tokenGenerator.generateToken(customer, serviceType);
             priorityQueue.offer(token);
             allTokensRegistry.put(token.getFormattedTokenId().toUpperCase(), token);
+            try {
+                DatabaseManager.getInstance().saveToken(token);
+            } catch (Exception ignored) {}
             return token;
         } finally {
             lock.unlock();
@@ -67,6 +71,9 @@ public class QueueManager implements IQueueManager {
 
             Token nextToken = priorityQueue.poll();
             nextToken.markServing(counterId);
+            try {
+                DatabaseManager.getInstance().updateTokenServing(nextToken, counterId);
+            } catch (Exception ignored) {}
             return nextToken;
         } finally {
             lock.unlock();
@@ -115,6 +122,9 @@ public class QueueManager implements IQueueManager {
 
             priorityQueue.remove(selectedToken);
             selectedToken.markServing(counter.getCounterId());
+            try {
+                DatabaseManager.getInstance().updateTokenServing(selectedToken, counter.getCounterId());
+            } catch (Exception ignored) {}
             return selectedToken;
         } finally {
             lock.unlock();
@@ -135,6 +145,9 @@ public class QueueManager implements IQueueManager {
                 t.addSimulatedWaitAging(minutes);
                 priorityQueue.offer(t); // Re-inserts with updated effective score
             }
+            try {
+                DatabaseManager.getInstance().logEvent("AGING_TICK", null, null, "Applied aging tick: +" + minutes + " mins to " + current.size() + " tokens");
+            } catch (Exception ignored) {}
         } finally {
             lock.unlock();
         }
@@ -166,6 +179,7 @@ public class QueueManager implements IQueueManager {
             List<Token> sortedWaiting = new ArrayList<>(priorityQueue);
             Collections.sort(sortedWaiting);
 
+            int tokensAhead = 0;
             int totalMinutesAhead = 0;
             boolean found = false;
 
@@ -174,6 +188,7 @@ public class QueueManager implements IQueueManager {
                     found = true;
                     break;
                 }
+                tokensAhead++;
                 totalMinutesAhead += t.getEstimatedServiceMinutes();
             }
 
@@ -182,10 +197,20 @@ public class QueueManager implements IQueueManager {
             }
 
             int effectiveCounters = Math.max(1, activeCounterCount);
-            return (int) Math.ceil((double) totalMinutesAhead / effectiveCounters);
+            // Formula requested by user: (Total Tokens * Avg Wait Time) / Total Counters
+            double avgWaitTime = (tokensAhead > 0) ? ((double) totalMinutesAhead / tokensAhead) : 5.0;
+            return (int) Math.round((tokensAhead * avgWaitTime) / effectiveCounters);
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * Standard Queue EWT Formula: (Total Tokens * Avg Wait Time) / Total Counters
+     */
+    public int calculateGeneralQueueEwt(int totalTokens, double avgWaitTime, int totalCounters) {
+        int counters = Math.max(1, totalCounters);
+        return (int) Math.round((totalTokens * avgWaitTime) / counters);
     }
 
     @Override
@@ -208,6 +233,9 @@ public class QueueManager implements IQueueManager {
 
             priorityQueue.remove(targetToken);
             targetToken.markCancelled();
+            try {
+                DatabaseManager.getInstance().updateTokenCancelled(targetToken);
+            } catch (Exception ignored) {}
             return targetToken;
         } finally {
             lock.unlock();

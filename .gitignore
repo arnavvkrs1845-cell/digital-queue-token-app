@@ -8,5 +8,10 @@ bin/
 *.iml
 .DS_Store
 
-# Temporary files and logs
+# Temporary files, runtime SQL logs, and scratch artifacts
 *.log
+database_inserts.sql
+fix_menu.py
+web/combined code2
+web/Main.java
+web/mysql-connector-j.jar

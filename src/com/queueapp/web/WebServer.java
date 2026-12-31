@@ -1,5 +1,6 @@
 package com.queueapp.web;
 
+import com.queueapp.db.DatabaseManager;
 import com.queueapp.exception.CounterUnavailableException;
 import com.queueapp.exception.InvalidTokenException;
 import com.queueapp.exception.QueueEmptyException;
@@ -48,6 +49,8 @@ public class WebServer {
         server.createContext("/api/aging/tick", new AgingTickHandler());
         server.createContext("/api/populate", new PopulateHandler());
         server.createContext("/api/simulation/toggle", new SimulationToggleHandler());
+        server.createContext("/api/database/status", new DatabaseStatusHandler());
+        server.createContext("/api/database/sync", new DatabaseSyncHandler());
 
         server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
         server.start();
@@ -69,7 +72,13 @@ public class WebServer {
                 sendResponse(exchange, 405, "Method Not Allowed");
                 return;
             }
-            String html = getIndexHtml();
+            String html;
+            java.nio.file.Path webPath = java.nio.file.Path.of("web/index.html");
+            if (java.nio.file.Files.exists(webPath)) {
+                html = java.nio.file.Files.readString(webPath, StandardCharsets.UTF_8);
+            } else {
+                html = getIndexHtml();
+            }
             byte[] bytes = html.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "text/html; charset=UTF-8");
             exchange.sendResponseHeaders(200, bytes.length);
@@ -85,6 +94,15 @@ public class WebServer {
             List<Token> waiting = queueManager.getWaitingTokensSnapshot();
             Collection<ServiceCounter> counters = counterManager.getAllCounters();
 
+            double sumServiceMinutes = 0;
+            for (Token t : waiting) {
+                sumServiceMinutes += t.getEstimatedServiceMinutes();
+            }
+            double avgWaitTime = waiting.isEmpty() ? 5.0 : (sumServiceMinutes / waiting.size());
+            int totalTokens = waiting.size();
+            int totalCounters = Math.max(1, counters.size());
+            int queueFormulaEwt = (int) Math.round((totalTokens * avgWaitTime) / totalCounters);
+
             StringBuilder json = new StringBuilder();
             json.append("{");
             json.append("\"simulationRunning\":").append(counterManager.isSimulationRunning()).append(",");
@@ -92,11 +110,24 @@ public class WebServer {
             json.append("\"slaBreachedCount\":").append(queueManager.getSlaBreachedCount()).append(",");
             json.append("\"activeCounters\":").append(counters.size()).append(",");
 
+            // Formula details: Total Tokens * Avg Wait Time / Total Counters
+            json.append("\"ewtFormula\":{")
+                    .append("\"expression\":\"Total Tokens * Avg Wait Time / Total Counters\",")
+                    .append("\"totalTokens\":").append(totalTokens).append(",")
+                    .append("\"avgWaitTime\":").append(String.format(Locale.US, "%.1f", avgWaitTime)).append(",")
+                    .append("\"totalCounters\":").append(totalCounters).append(",")
+                    .append("\"estimatedWaitMinutes\":").append(queueFormulaEwt)
+                    .append("},");
+
             // Waiting tokens
             json.append("\"waitingTokens\":[");
             for (int i = 0; i < waiting.size(); i++) {
                 Token t = waiting.get(i);
                 if (i > 0) json.append(",");
+                int tokenEwt = 0;
+                try {
+                    tokenEwt = queueManager.calculateEstimatedWaitTime(t.getFormattedTokenId());
+                } catch (Exception ignored) {}
                 json.append("{")
                         .append("\"id\":\"").append(escapeJson(t.getFormattedTokenId())).append("\",")
                         .append("\"name\":\"").append(escapeJson(t.getCustomer().getName())).append("\",")
@@ -108,6 +139,7 @@ public class WebServer {
                         .append("\"elapsedMinutes\":").append(t.getActualElapsedWaitMinutes()).append(",")
                         .append("\"effectiveScore\":").append(String.format(Locale.US, "%.2f", t.getEffectivePriorityScore())).append(",")
                         .append("\"isSlaBreached\":").append(t.isSlaBreached()).append(",")
+                        .append("\"tokenEwt\":").append(tokenEwt).append(",")
                         .append("\"status\":\"").append(t.getStatus().name()).append("\"")
                         .append("}");
             }
@@ -157,7 +189,7 @@ public class WebServer {
 
             Map<String, String> params = parseQueryParams(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             String name = params.getOrDefault("name", "Customer").trim();
-            String priorityType = params.getOrDefault("priority", "REGULAR").trim().toUpperCase();
+            String priorityType = params.getOrDefault("priority", params.getOrDefault("category", "REGULAR")).trim().toUpperCase();
             String serviceStr = params.getOrDefault("service", "QUICK_CASH").trim().toUpperCase();
 
             ServiceType serviceType;
@@ -273,16 +305,28 @@ public class WebServer {
             String comments = params.getOrDefault("comments", "Excellent service");
 
             Token token = queueManager.findTokenById(tokenId);
-            if (token != null) {
-                CustomerFeedback fb = new CustomerFeedback(rating, comments);
-                token.setFeedback(fb);
-                if (token.getAssignedCounterId() != null) {
-                    try {
-                        ServiceCounter sc = counterManager.getCounter(token.getAssignedCounterId());
-                        sc.recordFeedback(fb);
-                    } catch (Exception ignored) {}
-                }
+            if (token == null) {
+                sendJsonResponse(exchange, 404, "{\"success\":false,\"error\":\"Token not found: " + escapeJson(tokenId) + "\"}");
+                return;
             }
+            CustomerFeedback fb;
+            try {
+                fb = new CustomerFeedback(rating, comments);
+            } catch (IllegalArgumentException e) {
+                sendJsonResponse(exchange, 400, "{\"success\":false,\"error\":\"" + escapeJson(e.getMessage()) + "\"}");
+                return;
+            }
+            token.setFeedback(fb);
+            int counterId = (token.getAssignedCounterId() != null) ? token.getAssignedCounterId() : 1;
+            if (token.getAssignedCounterId() != null) {
+                try {
+                    ServiceCounter sc = counterManager.getCounter(token.getAssignedCounterId());
+                    sc.recordFeedback(fb);
+                } catch (Exception ignored) {}
+            }
+            try {
+                DatabaseManager.getInstance().saveFeedback(tokenId, fb, counterId, token.getCustomer().getName());
+            } catch (Exception ignored) {}
             sendJsonResponse(exchange, 200, "{\"success\":true,\"message\":\"CSAT Feedback recorded successfully!\"}");
         }
     }
@@ -299,6 +343,7 @@ public class WebServer {
             try {
                 minutes = Integer.parseInt(params.getOrDefault("minutes", "5"));
             } catch (Exception ignored) {}
+            minutes = Math.max(1, Math.min(120, minutes));
 
             queueManager.applyAgingTick(minutes);
             sendJsonResponse(exchange, 200, "{\"success\":true,\"message\":\"Applied +" + minutes + " minutes anti-starvation aging tick!\"}");
@@ -343,6 +388,42 @@ public class WebServer {
             }
 
             sendJsonResponse(exchange, 200, "{\"success\":true,\"running\":" + counterManager.isSimulationRunning() + "}");
+        }
+    }
+
+    private class DatabaseStatusHandler implements HttpHandler {
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+                sendResponse(exchange, 405, "Method Not Allowed");
+                return;
+            }
+            Map<String, Object> stats = DatabaseManager.getInstance().getDatabaseStatistics();
+            StringBuilder json = new StringBuilder("{");
+            int i = 0;
+            for (Map.Entry<String, Object> entry : stats.entrySet()) {
+                if (i++ > 0) json.append(",");
+                json.append("\"").append(entry.getKey()).append("\":");
+                if (entry.getValue() instanceof Boolean || entry.getValue() instanceof Number) {
+                    json.append(entry.getValue());
+                } else {
+                    json.append("\"").append(escapeJson(String.valueOf(entry.getValue()))).append("\"");
+                }
+            }
+            json.append("}");
+            sendJsonResponse(exchange, 200, json.toString());
+        }
+    }
+
+    private class DatabaseSyncHandler implements HttpHandler {
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+                sendResponse(exchange, 405, "Method Not Allowed");
+                return;
+            }
+            DatabaseManager.getInstance().syncAll(queueManager.getAllTokensSnapshot(), counterManager.getAllCounters());
+            sendJsonResponse(exchange, 200, "{\"success\":true,\"message\":\"All queue, counter, and feedback data successfully synced to MySQL & database_inserts.sql!\"}");
         }
     }
 

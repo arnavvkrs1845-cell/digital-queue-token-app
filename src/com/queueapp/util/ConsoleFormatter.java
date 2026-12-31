@@ -27,9 +27,10 @@ public class ConsoleFormatter {
         System.out.println("│  [5] 🚫 Cancel Waiting Token                                                 │");
         System.out.println("│  [6] 🤖 Run Multi-threaded Live Simulation                                  │");
         System.out.println("│  [7] 🧪 Populate Sample Demonstration Data                                  │");
-        System.out.println("│  [8] 🚪 Exit System                                                          │");
+        System.out.println("│  [8] 💾 MySQL Database Operations & SQL File Status                          │");
+        System.out.println("│  [9] 🚪 Exit System                                                          │");
         System.out.println("└──────────────────────────────────────────────────────────────────────────────┘");
-        System.out.print("👉 Enter selection [1-8]: ");
+        System.out.print("👉 Enter selection [1-9]: ");
     }
 
     public static void printQueueTable(List<Token> tokens) {

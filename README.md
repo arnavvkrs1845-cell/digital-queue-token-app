@@ -1,20 +1,22 @@
-# 🎟️ OmniQueue Pro — Enterprise Digital Queue & Priority Management System (Java OOP)
+# OmniQueue Pro — Digital Queue & Priority Management System (Java OOP)
 
-An enterprise-grade, multi-channel **Digital Queue & Token Management Platform** built in Java using core Object-Oriented Programming (OOP) principles, Concurrent Data Structures, Multi-threaded Counter Workers, Custom Exception Handling, and a modern Multi-Terminal Web Dashboard.
+[![CI](https://github.com/arnavvkrs1845-cell/digital-queue-token-app/actions/workflows/ci.yml/badge.svg)](https://github.com/arnavvkrs1845-cell/digital-queue-token-app/actions)
 
----
-
-## 📌 1. Project Overview & Problem Statement
-
-Managing customer flow in modern public institutions (banks, clinics, airport check-ins, executive customer care) demands more than simple FIFO queueing. This project implements a **Smart Priority Queue System** featuring:
-- **Anti-Starvation Dynamic SLA Aging Algorithm** (protects regular customers from indefinite queue delay caused by continuous VIP influx).
-- **Skill-Based Counter Routing** (specialized service desks tailored to specific transaction categories).
-- **4-in-1 Dedicated Operational Terminals** (Self-Service Kiosk, Public TV Announcement Board with Voice Speech Synthesizer, Teller Staff Workstation, and Real-Time SLA & CSAT Analytics).
-- **Real-Time Concurrent Counter Simulation** powered by Java multi-threading (`ReentrantLock`, `AtomicInteger`, `Runnable` counter workers).
+A thread-safe **Digital Queue & Token Management System** built in **Java** demonstrating core Object-Oriented Programming (OOP) principles, concurrent data structures, multi-threaded counter workers, custom exception handling, MySQL persistence (JDBC), and a multi-terminal web dashboard.
 
 ---
 
-## 🏛️ 2. Core Technical Architecture & OOP Mapping
+## 1. Project Overview
+
+Managing customer flow in banks, clinics, airports, and service centers requires more than simple FIFO queueing. OmniQueue Pro implements a **Smart Priority Queue System** with:
+- **Anti-Starvation Dynamic SLA Aging** — prevents regular customers from being indefinitely delayed by continuous VIP arrivals.
+- **Skill-Based Counter Routing** — matches service desks to specialized transaction categories while prioritizing SLA-breached and VIP tokens.
+- **Multi-Terminal Web Dashboard** — Self-Service Kiosk, Voice-Enabled Public TV Display, Teller Desk Workstation, and SLA & CSAT Analytics powered by a built-in Java `HttpServer` REST API.
+- **Dual Persistence** — live **MySQL (JDBC)** storage plus automatic SQL transaction logging to `database_inserts.sql` when running offline.
+
+---
+
+## 2. Architecture & OOP Design
 
 ```mermaid
 classDiagram
@@ -81,82 +83,95 @@ classDiagram
     QueueManager "1" *-- "*" ServiceCounter
 ```
 
-| OOP & Concurrency Concept | Implementation Details |
+| Concept | Implementation |
 | :--- | :--- |
-| **Encapsulation** | Strict private fields with defensive validations across `Customer`, `Token`, `ServiceCounter`, and `CustomerFeedback`. |
-| **Inheritance & Polymorphism** | Abstract `Customer` base class extended by `RegularCustomer`, `SeniorCustomer`, and `VIPCustomer` overriding service time calculations. |
-| **Abstraction & Interfaces** | `IQueueManager` interface defining clean separation between business contracts and backing data structure storage. |
-| **Anti-Starvation Aging** | $\text{Effective Score} = \text{Base Rank} - \left(\frac{\text{Elapsed Wait}}{6.0}\right)$, dynamically re-ranking waiting tokens. |
+| **Encapsulation** | Private fields with validation across `Customer`, `Token`, `ServiceCounter`, and `CustomerFeedback`. |
+| **Inheritance & Polymorphism** | Abstract `Customer` base class extended by `RegularCustomer`, `SeniorCustomer`, and `VIPCustomer` overriding service-time calculations. |
+| **Abstraction & Interfaces** | `IQueueManager` decouples queue contracts from storage implementation. |
+| **Anti-Starvation Aging** | `Effective Score = Base Rank - (Elapsed Wait Minutes / 6.0)`, dynamically re-ranking waiting tokens. |
 | **Custom Exceptions** | `QueueAppException`, `QueueEmptyException`, `InvalidTokenException`, `CounterUnavailableException`. |
-| **Multithreading** | `AtomicInteger` token sequencer, fair `ReentrantLock` for queue operations, `Runnable` counter desks running on `ExecutorService`. |
+| **Concurrency** | `AtomicInteger` token sequencer, fair `ReentrantLock` queue operations, atomic `compareAndSet` desk claiming, and `Runnable` counter workers. |
 
 ---
 
-## 🖥️ 3. Dedicated Operational Terminals
+## 3. Operational Terminals
 
-| Terminal | Purpose & Features |
+| Terminal | Purpose |
 | :--- | :--- |
-| **📱 Self-Service Touch Kiosk** | Interactive customer token issuer with category selection (VIP / Senior 60+ / Regular) and downloadable digital boarding passes. |
-| **📺 Public TV Announcement Board** | High-visibility waiting room display with recent token calls and **Web Speech API Voice Announcements** (*"Ding Dong! Attention please: Token VIP-101 proceed to Counter 3"*). |
-| **💻 Teller Desk Terminal** | Interactive teller desk interface (Desks 1, 2, 3) to call priority customers, view customer profiles, and trigger post-service CSAT ratings. |
-| **📈 SLA & CSAT Analytics** | Anti-starvation matrix view, SLA breach monitor, average handling time (AHT), and live customer satisfaction leaderboard. |
+| **Self-Service Touch Kiosk** | Issue tokens across VIP / Senior (60+) / Regular tiers with digital boarding passes. |
+| **Public TV Announcement Board** | Waiting-room display with recent calls and Web Speech API voice announcements. |
+| **Teller Desk Terminal** | Desk workstation (Counters 1–3) to call prioritized customers and record CSAT ratings. |
+| **SLA & CSAT Analytics** | Anti-starvation matrix, SLA breach monitor, average handling time (AHT), and desk leaderboard. |
 
 ---
 
-## 🚀 4. How to Run Locally
+## 4. Database Setup & Running Locally
 
-### Quick Start (Web Dashboard)
-1. Open your terminal in the project directory.
-2. Compile and run:
-   ```powershell
-   javac -d bin (Get-ChildItem -Recurse -Filter *.java src | Select-Object -ExpandProperty FullName)
-   java -cp bin com.queueapp.Main
-   ```
-3. Open your browser at:
-   👉 **`http://localhost:8080`**
+### Prerequisites
+- **JDK 17+**
+- **MySQL 8.0+** *(optional — if MySQL is offline, transactions are still logged to `database_inserts.sql`)*
+
+### Database Configuration
+Create the schema using [schema.sql](schema.sql), then configure credentials via environment variables (or Java `-D` system properties):
+
+| Env Variable | System Property | Default |
+| :--- | :--- | :--- |
+| `DB_HOST` | `db.host` | `localhost` |
+| `DB_PORT` | `db.port` | `3306` |
+| `DB_NAME` | `db.name` | `queue_system_db` |
+| `DB_USER` | `db.user` | `root` |
+| `DB_PASSWORD` | `db.password` | *(empty)* |
+
+```powershell
+# Load schema (optional if letting DatabaseManager auto-create tables)
+Get-Content schema.sql | mysql -u root -p
+```
+
+### Compile & Run
+
+**Windows (PowerShell):**
+```powershell
+javac -cp "lib/*" -d bin (Get-ChildItem -Recurse -Filter *.java src | Select-Object -ExpandProperty FullName)
+$env:DB_PASSWORD = "your_mysql_password"
+java -cp "bin;lib/*" com.queueapp.Main
+```
+
+**macOS / Linux:**
+```bash
+javac -cp "lib/*" -d bin $(find src -name "*.java")
+DB_PASSWORD="your_mysql_password" java -cp "bin:lib/*" com.queueapp.Main
+```
+
+Open **`http://localhost:8080`** in your browser.
 
 ---
 
-## 📂 5. Project Structure
+## 5. Project Structure
 
 ```text
-oops-project/
-├── .gitignore
+digital-queue-token-app/
+├── .github/workflows/ci.yml           # GitHub Actions Java build verification
 ├── README.md
-└── src/
-    └── com/
-        └── queueapp/
-            ├── Main.java                          # Driver & HTTP Web Server Startup
-            ├── exception/
-            │   ├── CounterUnavailableException.java
-            │   ├── InvalidTokenException.java
-            │   ├── QueueAppException.java
-            │   └── QueueEmptyException.java
-            ├── model/
-            │   ├── Customer.java                  # Abstract Base Model
-            │   ├── CustomerFeedback.java          # CSAT Survey Model
-            │   ├── DeskSpecialization.java        # Skill Enum for Counters
-            │   ├── PriorityLevel.java             # VIP, Senior, Regular Enums
-            │   ├── RegularCustomer.java
-            │   ├── SeniorCustomer.java
-            │   ├── ServiceType.java
-            │   ├── Token.java                     # Dynamic SLA Aging Token
-            │   ├── TokenStatus.java
-            │   └── VIPCustomer.java
-            ├── service/
-            │   ├── CounterManager.java            # Multi-Desk Thread Pool Manager
-            │   ├── IQueueManager.java             # Queue Interface
-            │   ├── QueueManager.java              # Thread-Safe PriorityQueue & EWT
-            │   ├── ServiceCounter.java            # Runnable Desk Worker
-            │   └── TokenGeneratorService.java     # Atomic Token Generator
-            ├── util/
-            │   └── ConsoleFormatter.java          # ASCII CLI Formatter
-            └── web/
-                └── WebServer.java                 # Built-in HTTP Server & 4 Terminals
+├── schema.sql                         # MySQL DDL (tables, indexes, analytical views, seed desks)
+├── lib/
+│   └── mysql-connector-j.jar          # MySQL JDBC Driver
+├── web/
+│   └── index.html                     # Multi-terminal web dashboard UI
+└── src/com/queueapp/
+    ├── Main.java                      # CLI driver & embedded HTTP server launcher
+    ├── db/
+    │   └── DatabaseManager.java       # Thread-safe MySQL JDBC & SQL file logger
+    ├── exception/                     # Custom exception hierarchy
+    ├── model/                         # Customer hierarchy, Token, Feedback, enums
+    ├── service/                       # QueueManager, ServiceCounter, CounterManager, TokenGenerator
+    ├── util/
+    │   └── ConsoleFormatter.java      # CLI table formatting
+    └── web/
+        └── WebServer.java             # Built-in HttpServer REST API & static file handler
 ```
 
 ---
 
-## 🔗 6. GitHub Repository
-Pushed and maintained privately at:
-[https://github.com/arnavvkrs1845-cell/digital-queue-token-app](https://github.com/arnavvkrs1845-cell/digital-queue-token-app)
+## 6. Repository
+
+Publicly available at: [github.com/arnavvkrs1845-cell/digital-queue-token-app](https://github.com/arnavvkrs1845-cell/digital-queue-token-app)

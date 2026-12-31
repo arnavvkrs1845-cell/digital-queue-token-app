@@ -1,5 +1,6 @@
 package com.queueapp.service;
 
+import com.queueapp.db.DatabaseManager;
 import com.queueapp.exception.CounterUnavailableException;
 import com.queueapp.exception.QueueEmptyException;
 import com.queueapp.model.CustomerFeedback;
@@ -82,6 +83,14 @@ public class ServiceCounter implements Runnable {
         return (double) csatScoreSum.get() / count;
     }
 
+    public int getCsatScoreSum() {
+        return csatScoreSum.get();
+    }
+
+    public int getCsatCount() {
+        return csatCount.get();
+    }
+
     public void recordFeedback(CustomerFeedback feedback) {
         if (feedback != null) {
             csatScoreSum.addAndGet(feedback.getRatingStars());
@@ -94,14 +103,19 @@ public class ServiceCounter implements Runnable {
     }
 
     public Token serveNextManual() throws QueueEmptyException, CounterUnavailableException {
-        if (isBusy.get()) {
-            throw new CounterUnavailableException(counterId, "Counter is currently busy serving token " 
+        if (!isBusy.compareAndSet(false, true)) {
+            throw new CounterUnavailableException(counterId, "Counter is currently busy serving token "
                     + (currentServingToken != null ? currentServingToken.getFormattedTokenId() : ""));
         }
 
-        Token token = queueManager.serveNextForCounter(this);
+        Token token;
+        try {
+            token = queueManager.serveNextForCounter(this);
+        } catch (QueueEmptyException | CounterUnavailableException | RuntimeException e) {
+            isBusy.set(false);
+            throw e;
+        }
         this.currentServingToken = token;
-        this.isBusy.set(true);
 
         Thread serviceThread = new Thread(() -> {
             try {
@@ -116,6 +130,13 @@ public class ServiceCounter implements Runnable {
                     token.setFeedback(new CustomerFeedback(stars, "Auto-recorded service rating"));
                     recordFeedback(token.getFeedback());
                 }
+                try {
+                    DatabaseManager.getInstance().updateTokenCompleted(token);
+                    DatabaseManager.getInstance().saveCounter(this);
+                    if (token.getFeedback() != null) {
+                        DatabaseManager.getInstance().saveFeedback(token.getFormattedTokenId(), token.getFeedback(), counterId, token.getCustomer().getName());
+                    }
+                } catch (Exception ignored) {}
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } finally {
@@ -154,10 +175,19 @@ public class ServiceCounter implements Runnable {
                     servedCount.incrementAndGet();
                     totalHandlingMinutes.addAndGet(token.getEstimatedServiceMinutes());
 
-                    // CSAT evaluation
-                    int stars = token.isSlaBreached() ? 3 : (Math.random() > 0.25 ? 5 : 4);
-                    token.setFeedback(new CustomerFeedback(stars, "Automated customer survey"));
-                    recordFeedback(token.getFeedback());
+                    // CSAT evaluation (preserve manually submitted feedback if present)
+                    if (token.getFeedback() == null) {
+                        int stars = token.isSlaBreached() ? 3 : (Math.random() > 0.25 ? 5 : 4);
+                        token.setFeedback(new CustomerFeedback(stars, "Automated customer survey"));
+                        recordFeedback(token.getFeedback());
+                    }
+                    int stars = token.getFeedback().getRatingStars();
+
+                    try {
+                        DatabaseManager.getInstance().updateTokenCompleted(token);
+                        DatabaseManager.getInstance().saveCounter(this);
+                        DatabaseManager.getInstance().saveFeedback(token.getFormattedTokenId(), token.getFeedback(), counterId, token.getCustomer().getName());
+                    } catch (Exception ignored) {}
 
                     System.out.printf("✅ [%s] Completed Service for: %s (CSAT: %d★)%n",
                             counterName, token.getFormattedTokenId(), stars);

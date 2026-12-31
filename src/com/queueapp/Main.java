@@ -1,8 +1,8 @@
 package com.queueapp;
 
+import com.queueapp.db.DatabaseManager;
 import com.queueapp.exception.CounterUnavailableException;
 import com.queueapp.exception.InvalidTokenException;
-import com.queueapp.exception.QueueAppException;
 import com.queueapp.exception.QueueEmptyException;
 import com.queueapp.model.*;
 import com.queueapp.service.CounterManager;
@@ -12,6 +12,7 @@ import com.queueapp.util.ConsoleFormatter;
 import com.queueapp.web.WebServer;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Scanner;
 
 /**
@@ -38,13 +39,27 @@ public class Main {
             System.out.println("⚠️ Could not start Web Server on port " + webPort + ": " + e.getMessage());
         }
 
+        DatabaseManager db = DatabaseManager.getInstance();
+        Map<String, Object> dbStats = db.getDatabaseStatistics();
         ConsoleFormatter.printHeader("DIGITAL QUEUE & TOKEN MANAGEMENT SYSTEM (JAVA OOP)");
         System.out.println("⚡ System Initialized with " + DEFAULT_COUNTER_COUNT + " Active Service Desks.");
-        System.out.println("🌐 Open in your browser: http://localhost:" + webPort);
+        System.out.println("🗄️ MySQL Database    : " + (db.isConnected()
+                ? "CONNECTED (" + dbStats.get("databaseName") + " @ " + dbStats.get("host") + ":" + dbStats.get("port") + " as " + dbStats.get("user") + ")"
+                : "OFFLINE (saving to SQL file)"));
+        System.out.println("📄 Auto-SQL Logger   : ACTIVE (saving every transaction to database_inserts.sql)");
+        System.out.println("🌐 Web Dashboard     : http://localhost:" + webPort);
 
         boolean running = true;
         while (running) {
             try {
+                if (!scanner.hasNextLine()) {
+                    try {
+                        Thread.sleep(5000);
+                    } catch (InterruptedException ignored) {
+                        break;
+                    }
+                    continue;
+                }
                 ConsoleFormatter.printMenu();
                 String input = scanner.nextLine().trim();
 
@@ -56,12 +71,13 @@ public class Main {
                     case "5" -> handleCancelToken();
                     case "6" -> handleLiveSimulation();
                     case "7" -> handlePopulateSampleData();
-                    case "8" -> {
+                    case "8" -> handleDatabaseOperations();
+                    case "9", "exit", "quit" -> {
                         running = false;
                         counterManager.stopSimulation();
                         System.out.println("\n👋 Thank you for using Digital Queue System. System shutdown complete.");
                     }
-                    default -> System.out.println("⚠️ Invalid option! Please select between 1 and 8.");
+                    default -> System.out.println("⚠️ Invalid option! Please select between 1 and 9.");
                 }
             } catch (Exception e) {
                 System.out.println("❌ Unexpected System Error: " + e.getMessage());
@@ -262,5 +278,57 @@ public class Main {
         queueManager.issueToken(sen2, ServiceType.GENERAL_INQUIRY);
 
         System.out.println("✅ Injected 5 test tokens! Check Option [3] to see the priority order dispatch.");
+    }
+
+    private static void handleDatabaseOperations() {
+        DatabaseManager db = DatabaseManager.getInstance();
+        Map<String, Object> stats = db.getDatabaseStatistics();
+
+        ConsoleFormatter.printHeader("MYSQL DATABASE & SQL FILE PERSISTENCE");
+        System.out.println("🗄️ Database Engine      : MySQL (" + stats.get("databaseName") + ")");
+        System.out.println("👤 User / Host          : " + stats.get("user") + " @ " + stats.get("host") + ":" + stats.get("port"));
+        System.out.println("📶 Connection Status    : " + (Boolean.TRUE.equals(stats.get("connected")) ? "🟢 CONNECTED" : "🔴 OFFLINE (Saving to SQL file)"));
+        System.out.println("📄 Runtime SQL Script   : " + stats.get("sqlLogPath"));
+        System.out.println("💾 SQL File Size        : " + String.format(java.util.Locale.US, "%.2f KB", stats.get("sqlFileSizeKb")));
+        if (Boolean.TRUE.equals(stats.get("connected"))) {
+            System.out.println("👥 Total Customers in DB: " + stats.getOrDefault("totalCustomers", 0));
+            System.out.println("🎟️ Total Tokens in DB   : " + stats.getOrDefault("totalTokens", 0));
+            System.out.println("⏳ Waiting Tokens in DB : " + stats.getOrDefault("waitingTokens", 0));
+            System.out.println("✅ Completed Tokens     : " + stats.getOrDefault("completedTokens", 0));
+            System.out.println("⭐ CSAT Feedback Reviews: " + stats.getOrDefault("feedbackCount", 0));
+        }
+
+        System.out.println("\nDatabase Actions:");
+        System.out.println("  [1] 🔄 Force Sync All In-Memory Queue & Desk Data to MySQL & SQL File");
+        System.out.println("  [2] 📋 View Last 15 Lines of SQL Inserts File");
+        System.out.println("  [3] ↩️  Return to Main Menu");
+        System.out.print("👉 Choice [1-3]: ");
+        String choice = scanner.nextLine().trim();
+
+        switch (choice) {
+            case "1" -> {
+                db.syncAll(queueManager.getAllTokensSnapshot(), counterManager.getAllCounters());
+                System.out.println("✅ Full synchronization completed! All current tokens, customers, counters, and feedback saved to MySQL & database_inserts.sql");
+            }
+            case "2" -> {
+                System.out.println("\n--- 📜 RECENT SQL TRANSACTIONS (database_inserts.sql) ---");
+                java.io.File file = new java.io.File("database_inserts.sql");
+                if (file.exists()) {
+                    try {
+                        List<String> lines = java.nio.file.Files.readAllLines(file.toPath());
+                        int start = Math.max(0, lines.size() - 20);
+                        for (int i = start; i < lines.size(); i++) {
+                            System.out.println(lines.get(i));
+                        }
+                    } catch (Exception e) {
+                        System.out.println("⚠️ Could not read SQL file: " + e.getMessage());
+                    }
+                } else {
+                    System.out.println("ℹ️  No SQL transactions logged yet.");
+                }
+                System.out.println("---------------------------------------------------------");
+            }
+            default -> System.out.println("Returning to main menu.");
+        }
     }
 }
